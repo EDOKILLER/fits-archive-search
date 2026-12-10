@@ -1,4 +1,4 @@
-RICERCA ARCHIVI FITS 1.10 - cerca e scarica immagini dei telescopi
+RICERCA ARCHIVI FITS 1.11 - cerca e scarica immagini dei telescopi
 =================================================================
 © 2026 Edoardo Battistel
 
@@ -13,7 +13,7 @@ Contenuto di questa cartella
 Creare l'eseguibile (una volta per sistema operativo)
 ----------------------------------------------------
 UBUNTU, nel terminale:
-    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.10
+    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.11
     bash crea_eseguibile_ubuntu.sh
 WINDOWS 11: installa Python da python.org ("Add python.exe to PATH"),
     poi doppio clic su crea_eseguibile_windows.bat
@@ -53,6 +53,14 @@ Come si usa
    Dopo il download diventa "sì ✓" se confermato dal WCS del file.
 4) Spunta i file (clic sulla riga o barra spaziatrice) e "Scarica selezionati".
    Clic sul titolo di una colonna = ordina.
+
+Novità della 1.11
+  Pan-STARRS: MAST indica già l'indirizzo web del file (ps1images.stsci.edu);
+  il programma lo passava al servizio di download di MAST, che rispondeva
+  "HTTP Error 400: Bad Request". Ora lo usa direttamente (MAST come riserva),
+  e prova a leggere anche la dimensione dei file.
+  Icona nella barra di Ubuntu: StartupWMClass=Ricercaarchivifits (Tk scrive
+  la classe della finestra con solo la prima lettera maiuscola).
 
 Novità della 1.10
   - Un archivio che non risponde (es. Euclid su IRSA) non blocca più la

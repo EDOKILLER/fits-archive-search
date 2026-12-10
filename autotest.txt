@@ -19,6 +19,7 @@ AUTOTEST Ricerca archivi FITS
 [ok] catalogo incluso: NGC 346
 [ok] catalogo incluso: nome comune 'Eagle Nebula'
 [ok] archivio bloccato: la ricerca finisce lo stesso (2.0 s)
+[ok] Pan-STARRS: indirizzo web usato direttamente (non passato a MAST)
 [ok] icona del programma inclusa
 [ok] soprannome 'Pillars of Creation' -> (274.71958, -13.83944, 'Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma')
 [ok] soprannome 'pilastri della creazione' -> (274.71958, -13.83944, 'Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma')

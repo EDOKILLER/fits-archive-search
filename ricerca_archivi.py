@@ -60,7 +60,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.10"
+VERSIONE = "1.11"
 # lista condivisa con Atlante Celeste: oggetti da cercare con calma
 FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
@@ -423,6 +423,24 @@ def _risultato(**k):
     return base
 
 
+def url_da_dataurl(uri):
+    """Indirizzi di download per il dataURL di un'osservazione MAST.
+    Di solito è un URI «mast:JWST/product/...» da passare al servizio Download;
+    per Pan-STARRS (e altre collezioni) è invece già un indirizzo web
+    (https://ps1images.stsci.edu/...): passato al servizio Download dava
+    «HTTP Error 400: Bad Request» (9/11). Si usa direttamente, MAST come riserva."""
+    uri = str(uri)
+    if uri.startswith(("http://", "https://")):
+        out = [_https(uri), uri]
+    else:
+        out = [URL_MAST_DOWNLOAD + urllib.parse.quote(uri, safe=":/")]
+    nome = uri.split("/")[-1].split("?")[0]
+    m = re.match(r"rings\.v3\.skycell\.(\d{4})\.(\d{3})\.", nome)
+    if m:          # archivio di Pan-STARRS: il percorso si ricava dal nome del file
+        out.append(f"https://ps1images.stsci.edu/rings.v3.skycell/{m.group(1)}/{m.group(2)}/{nome}")
+    return list(dict.fromkeys(out))
+
+
 def cerca_mast(ra, dec, raggio_deg, livelli, log):
     from astropy.coordinates import SkyCoord
     import astropy.units as u
@@ -453,6 +471,7 @@ def cerca_mast(ra, dec, raggio_deg, livelli, log):
             uri, size = _val(p, "dataURI"), _val(p, "size")
             if uri and size is not None:
                 out[str(uri)] = int(size)
+                out["nome:" + str(uri).split("/")[-1]] = int(size)     # per i dataURL web (Pan-STARRS)
         return out
 
     with ThreadPoolExecutor(max_workers=6) as ex:
@@ -464,19 +483,21 @@ def cerca_mast(ra, dec, raggio_deg, livelli, log):
     risultati = []
     for r in obs:
         uri = str(_val(r, "dataURL"))
+        indirizzi = url_da_dataurl(uri)
         tel, cart, tipo = telescopio_da("mast", _val(r, "obs_collection"), "", _val(r, "instrument_name"))
         risultati.append(_risultato(
             archivio="MAST", telescopio=tel, cartella_telescopio=cart, tipo=tipo,
             strumento=str(_val(r, "instrument_name", predefinito="")),
             filtro=str(_val(r, "filters", predefinito="")),
             livello=str(_val(r, "calib_level", predefinito="")),
-            dimensione=dimensioni.get(uri), s_region=_val(r, "s_region"),
+            dimensione=dimensioni.get(uri, dimensioni.get("nome:" + uri.split("/")[-1].split("?")[0])),
+            s_region=_val(r, "s_region"),
             ra_centro=_val(r, "s_ra"), dec_centro=_val(r, "s_dec"),
             data=mjd_in_data(_val(r, "t_min")), esposizione=_val(r, "t_exptime"),
             id_oss=str(_val(r, "obs_id", predefinito="")),
             target=str(_val(r, "target_name", predefinito="")),
-            nome_file=nome_file_sicuro(uri.split("/")[-1]),
-            url=URL_MAST_DOWNLOAD + urllib.parse.quote(uri, safe=":/")))
+            nome_file=nome_file_sicuro(uri.split("/")[-1].split("?")[0]),
+            url=indirizzi[0], url_alternativi=indirizzi[1:]))
     return risultati
 
 
@@ -2820,6 +2841,12 @@ def autotest():
         verifica(esiti["veloce"] == [1, 2] and isinstance(esiti["lento"], TimeoutError)
                  and isinstance(esiti["rotto"], ZeroDivisionError) and time.time() - t0 < 5,
                  f"archivio bloccato: la ricerca finisce lo stesso ({time.time() - t0:.1f} s)")
+        ps1 = url_da_dataurl("http://ps1images.stsci.edu/rings.v3.skycell/2571/023/rings.v3.skycell.2571.023.stk.i.unconv.fits")
+        ps1b = url_da_dataurl("mast:PS1/product/rings.v3.skycell.2571.023.stk.i.unconv.fits")
+        verifica(ps1[0].startswith("https://ps1images.stsci.edu/") and len(ps1) == 2
+                 and ps1b[-1] == "https://ps1images.stsci.edu/rings.v3.skycell/2571/023/rings.v3.skycell.2571.023.stk.i.unconv.fits"
+                 and url_da_dataurl("mast:JWST/product/x_i2d.fits") == [URL_MAST_DOWNLOAD + "mast:JWST/product/x_i2d.fits"],
+                 "Pan-STARRS: indirizzo web usato direttamente (non passato a MAST)")
         icona = percorso_dati(FILE_ICONA)
         verifica(icona.exists() and icona.read_bytes()[:4] == b"\x89PNG", "icona del programma inclusa")
         for n in ("Pillars of Creation", "pilastri della creazione", "Nebulosa di Orione", "Cosmic Cliffs"):

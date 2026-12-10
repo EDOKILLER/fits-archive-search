@@ -1,13 +1,13 @@
-DIAGNOSTICA Ricerca archivi FITS - 2026-11-09 20:06
+DIAGNOSTICA Ricerca archivi FITS - 2026-11-09 20:45
 Risoluzione dei nomi: ogni fonte provata da sola
 [ok] cerca_catalogo_incluso('NGC 346') -> 14.7710 -72.1771  NGC 346 — catalogo OpenNGC incluso nel programma  (0.1 s)
 [ok] cerca_soprannome('Pillars of Creation') -> 274.7196 -13.8394  Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma  (0.0 s)
 [ok] cerca_sesame('NGC 346') -> 14.7683 -72.1775  NGC   346 — Sesame (vizier.cfa.harvard.edu)  (13.0 s)
-[ERRORE] cerca_sesame('Pillars of Creation'): LookupError: cds.unistra.fr: URLError <urlopen error timed out>; vizier.cfa.harvard.edu: nome sconosciuto (12.7 s)
-[ok] cerca_ned('NGC 346') -> 14.7710 -72.1771  NGC 0346 — NED  (0.8 s)
-[ERRORE] cerca_wikipedia('Pilastri della Creazione'): LookupError: le voci trovate non hanno coordinate celesti (0.6 s)
-[ok] cerca_wikipedia('Eagle Nebula') -> 274.7000 -13.8067  Nebulosa Aquila — Wikidata  (0.9 s)
-[ERRORE] cerca_wikipedia('https://en.wikipedia.org/wiki/Pillars_of_Creation'): LookupError: la voce «Pillars of Creation» non contiene coordinate (0.6 s)
+[ERRORE] cerca_sesame('Pillars of Creation'): LookupError: cds.unistra.fr: URLError <urlopen error timed out>; vizier.cfa.harvard.edu: nome sconosciuto (13.0 s)
+[ok] cerca_ned('NGC 346') -> 14.7710 -72.1771  NGC 0346 — NED  (1.0 s)
+[ERRORE] cerca_wikipedia('Pilastri della Creazione'): LookupError: le voci trovate non hanno coordinate celesti (0.8 s)
+[ok] cerca_wikipedia('Eagle Nebula') -> 274.7000 -13.8067  Nebulosa Aquila — Wikidata  (1.0 s)
+[ERRORE] cerca_wikipedia('https://en.wikipedia.org/wiki/Pillars_of_Creation'): LookupError: la voce «Pillars of Creation» non contiene coordinate (1.0 s)
 [ERRORE] cerca_simbad('NGC 346'): TimeoutError: nessuna risposta in 20 s (20.0 s)
 [ok] risolvi_nome('https://en.wikipedia.org/wiki/Pillars_of_Creation') -> 274.7196 -13.8394  Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma  (0.7 s)
 [ok] risolvi_nome('Pilastri della Creazione') -> 274.7196 -13.8394  Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma  (0.0 s)
@@ -16,7 +16,7 @@ Risoluzione dei nomi: ogni fonte provata da sola
 MAST: interrogazione (livelli [2, 3])...
 MAST: 263 osservazioni pubbliche con immagini
 MAST: lettura delle dimensioni dei file (6 blocchi in parallelo)...
-[ok] MAST: JWST, HST, GALEX, Swift, Pan-STARRS: 263 file (livelli 2+3), 142 contengono l'oggetto, per livello {'3': 256, '2': 7} (31 s)
+[ok] MAST: JWST, HST, GALEX, Swift, Pan-STARRS: 263 file (livelli 2+3), 142 contengono l'oggetto, per livello {'3': 256, '2': 7} (37 s)
        JWST | NIRCAM/IMAGE | F200W | 1.1 GB | contiene=True | jw01227-o025_t005_nircam_clear-f200w_i2d.fits
        https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o025_t005_nircam_clear-f200w_i2d.fits
        JWST | MIRI/IMAGE | F1280W | 28.6 MB | contiene=False | jw01227-o021_t022_miri_f1280w_i2d.fits
@@ -24,9 +24,9 @@ MAST: lettura delle dimensioni dei file (6 blocchi in parallelo)...
        JWST | MIRI/IMAGE | F560W | 28.6 MB | contiene=False | jw01227-o021_t022_miri_f560w_i2d.fits
        https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f560w_i2d.fits
 Euclid: interrogazione...
-[ok] Euclid (IRSA, Q1): 0 file (livelli 2+3), 0 contengono l'oggetto, per livello {} (83 s)
+[ok] Euclid (IRSA, Q1): 0 file (livelli 2+3), 0 contengono l'oggetto, per livello {} (80 s)
 IRSA: interrogazione...
-[ok] IRSA: Spitzer, WISE, 2MASS, Herschel...: 739 file (livelli 2+3), 652 contengono l'oggetto, per livello {'2': 642, '3': 97} (8 s)
+[ok] IRSA: Spitzer, WISE, 2MASS, Herschel...: 739 file (livelli 2+3), 652 contengono l'oggetto, per livello {'2': 642, '3': 97} (18 s)
        SPHEREX_QR2 | SPHEREx | SPHEREx-D3 | ~70.0 MB | contiene=True | level2_2025W40_1A_0545_1D3_spx_l2b-v20-2025-277.fits
        https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2025W40_1A/l2b-v20-2025-277/3/level2_2025W40_1A_0545_1D3_spx_l2b-v20-2025-277.fits
        SPHEREX_QR2 | SPHEREx | SPHEREx-D6 | ~70.0 MB | contiene=True | level2_2025W40_1A_0545_1D6_spx_l2b-v20-2025-277.fits
@@ -34,7 +34,7 @@ IRSA: interrogazione...
        SPHEREX_QR2 | SPHEREx | SPHEREx-D1 | ~70.0 MB | contiene=True | level2_2026W15_2A_0634_3D1_spx_l2b-v24-2026-105.fits
        https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2026W15_2A/l2b-v24-2026-105/1/level2_2026W15_2A_0634_3D1_spx_l2b-v24-2026-105.fits
 Chandra: interrogazione...
-[ok] Chandra (raggi X): 404 file (livelli 2+3), 204 contengono l'oggetto, per livello {'3': 404} (3 s)
+[ok] Chandra (raggi X): 404 file (livelli 2+3), 204 contengono l'oggetto, per livello {'3': 404} (2 s)
        Chandra | ACIS-S | X-ray 0.2-20 keV | 32 kB | contiene=False | science_ao05_cat5_4619_primary_acisf04619N004_cntr_img2.jpg
        https://cdaftp.cfa.harvard.edu/cgi-bin/chaser_ftp_retrieve_file.cgi?filename=science/ao05/cat5/4619/primary/acisf04619N004_cntr_img2.jpg
        Chandra | ACIS-S | X-ray 0.2-20 keV | 2.0 MB | contiene=False | science_ao05_cat5_4619_primary_acisf04619N004_cntr_img2.fits
@@ -42,15 +42,15 @@ Chandra: interrogazione...
        Chandra | ACIS-S | X-ray 0.2-20 keV | 1 kB | contiene=True | science_ao05_cat5_4619_primary_acisf04619N004_full_img2.jpg
        https://cdaftp.cfa.harvard.edu/cgi-bin/chaser_ftp_retrieve_file.cgi?filename=science/ao05/cat5/4619/primary/acisf04619N004_full_img2.jpg
 ESO: interrogazione...
-[ok] ESO, telescopi a terra (VLT, VISTA, VST): 365 file (livelli 2+3), 320 contengono l'oggetto, per livello {'3': 30, '2': 335} (1 s)
-       VISTA | VIRCAM | J | ~215.9 MB | contiene=True | ADP.2025-12-09T09_08_05.331.fits
-       https://dataportal.eso.org/dataportal_new/file/ADP.2025-12-09T09%3A08%3A05.331
-       VISTA | VIRCAM | Y | ~190.5 MB | contiene=True | ADP.2025-12-09T09_08_07.867.fits
-       https://dataportal.eso.org/dataportal_new/file/ADP.2025-12-09T09%3A08%3A07.867
+[ok] ESO, telescopi a terra (VLT, VISTA, VST): 365 file (livelli 2+3), 320 contengono l'oggetto, per livello {'2': 335, '3': 30} (1 s)
+       VISTA | VIRCAM | Ks | ~80.0 MB | contiene=False | ADP.2019-08-01T08_09_28.669.fits
+       https://dataportal.eso.org/dataportal_new/file/ADP.2019-08-01T08%3A09%3A28.669
        VISTA | VIRCAM | Ks | ~86.6 MB | contiene=True | ADP.2025-12-09T09_08_02.100.fits
        https://dataportal.eso.org/dataportal_new/file/ADP.2025-12-09T09%3A08%3A02.100
+       VISTA | VIRCAM | J | ~215.9 MB | contiene=True | ADP.2025-12-09T09_08_05.331.fits
+       https://dataportal.eso.org/dataportal_new/file/ADP.2025-12-09T09%3A08%3A05.331
 
-PROVA DELLE RICETTE DEI MOSAICI - 2026-11-09 20:09
+PROVA DELLE RICETTE DEI MOSAICI - 2026-11-09 20:49
 
 == Hubble: HFF Abell 2744  (F435W · F606W · F814W)
 MAST: HFF Abell 2744, HST F435W F606W F814W...
@@ -62,7 +62,7 @@ MAST: HFF Abell 2744, HST F435W F606W F814W...
   F606W: hlsp_frontier_hst_acs-60mas_abell2744_f606w_v1.0_drz.fits (125.7 MB)
   F814W: file trovato in https://archive.stsci.edu/pub/hlsp/frontier/abell2744/images/hst/v1.0-epoch1/hlsp_frontier_hst_acs-60mas_abell2744_f814w_v1.0_drz.fits
   F814W: hlsp_frontier_hst_acs-60mas_abell2744_f814w_v1.0_drz.fits (125.7 MB)
-[ok] HFF Abell 2744: 3 file, 377.1 MB (29 s)
+[ok] HFF Abell 2744: 3 file, 377.1 MB (28 s)
        F435W | 125.7 MB | hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits
            https://archive.stsci.edu/pub/hlsp/frontier/abell2744/images/hst/v1.0-epoch1/hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits
        F606W | 125.7 MB | hlsp_frontier_hst_acs-60mas_abell2744_f606w_v1.0_drz.fits
@@ -80,7 +80,7 @@ MAST: HFF MACS J0416, HST F435W F606W F814W...
   F606W: hlsp_frontier_hst_acs-60mas_macs0416_f606w_v1.0_drz.fits (95.7 MB)
   F814W: file trovato in https://archive.stsci.edu/pub/hlsp/frontier/macs0416/images/hst/v1.0-epoch1/hlsp_frontier_hst_acs-60mas_macs0416_f814w_v1.0_drz.fits
   F814W: hlsp_frontier_hst_acs-60mas_macs0416_f814w_v1.0_drz.fits (96.2 MB)
-[ok] HFF MACS J0416: 3 file, 287.7 MB (32 s)
+[ok] HFF MACS J0416: 3 file, 287.7 MB (25 s)
        F435W | 95.8 MB | hlsp_frontier_hst_acs-60mas_macs0416_f435w_v1.0_drz.fits
            https://archive.stsci.edu/pub/hlsp/frontier/macs0416/images/hst/v1.0-epoch1/hlsp_frontier_hst_acs-60mas_macs0416_f435w_v1.0_drz.fits
        F606W | 95.7 MB | hlsp_frontier_hst_acs-60mas_macs0416_f606w_v1.0_drz.fits
@@ -98,7 +98,7 @@ MAST: HFF MACS J1149, HST F435W F606W F814W...
   F606W: hlsp_frontier_hst_acs-60mas_macs1149_f606w_v1.0-epoch2_drz.fits (111.5 MB)
   F814W: file trovato in https://archive.stsci.edu/pub/hlsp/frontier/macs1149/images/hst/v1.0-epoch2/hlsp_frontier_hst_acs-60mas_macs1149_f814w_v1.0-epoch2_drz.fits
   F814W: hlsp_frontier_hst_acs-60mas_macs1149_f814w_v1.0-epoch2_drz.fits (111.9 MB)
-[ok] HFF MACS J1149: 3 file, 335.0 MB (28 s)
+[ok] HFF MACS J1149: 3 file, 335.0 MB (21 s)
        F435W | 111.6 MB | hlsp_frontier_hst_acs-60mas_macs1149_f435w_v1.0-epoch2_drz.fits
            https://archive.stsci.edu/pub/hlsp/frontier/macs1149/images/hst/v1.0-epoch2/hlsp_frontier_hst_acs-60mas_macs1149_f435w_v1.0-epoch2_drz.fits
        F606W | 111.5 MB | hlsp_frontier_hst_acs-60mas_macs1149_f606w_v1.0-epoch2_drz.fits
@@ -116,7 +116,7 @@ MAST: XDF, HST F435W F606W F850LP...
   F606W: hlsp_xdf_hst_acswfc-60mas_hudf_f606w_v1_sci.fits (105.1 MB)
   F850LP: file trovato in https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/xdf/hlsp_xdf_hst_acswfc-60mas_hudf_f850lp_v1_sci.fits
   F850LP: hlsp_xdf_hst_acswfc-60mas_hudf_f850lp_v1_sci.fits (105.1 MB)
-[ok] XDF: 3 file, 315.4 MB (11 s)
+[ok] XDF: 3 file, 315.4 MB (12 s)
        F435W | 105.1 MB | hlsp_xdf_hst_acswfc-60mas_hudf_f435w_v1_sci.fits
            https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/xdf/hlsp_xdf_hst_acswfc-60mas_hudf_f435w_v1_sci.fits
        F606W | 105.1 MB | hlsp_xdf_hst_acswfc-60mas_hudf_f606w_v1_sci.fits
@@ -134,7 +134,7 @@ MAST: CANDELS GOODS-S, HST F606W F814W F160W...
   F814W: hlsp_candels_hst_acs_gs-tot_f814w_v1.0_drz.fits (?)
   F160W: file trovato in https://archive.stsci.edu/hlsps/candels/goods-s/gs-tot/v1.0/hlsp_candels_hst_wfc3_gs-tot_f160w_v1.0_drz.fits
   F160W: hlsp_candels_hst_wfc3_gs-tot_f160w_v1.0_drz.fits (909.7 MB)
-[ok] CANDELS GOODS-S: 3 file, 909.7 MB (30 s)
+[ok] CANDELS GOODS-S: 3 file, 909.7 MB (25 s)
        F606W | ? | hlsp_candels_hst_acs_gs-tot_f606w_v1.0_drz.fits
            https://archive.stsci.edu/hlsps/candels/goods-s/gs-tot/v1.0/hlsp_candels_hst_acs_gs-tot_f606w_v1.0_drz.fits
        F814W | ? | hlsp_candels_hst_acs_gs-tot_f814w_v1.0_drz.fits
@@ -170,7 +170,7 @@ MAST: LEGUS NGC 1566, HST F435W|F438W F555W F814W...
   F555W: hlsp_legus_hst_uvis_ngc1566_f555w_v1_drc.fits (146.8 MB)
   F814W: file trovato in https://archive.stsci.edu/hlsps/legus/ngc1566/hlsp_legus_hst_uvis_ngc1566_f814w_v1_drc.fits
   F814W: hlsp_legus_hst_uvis_ngc1566_f814w_v1_drc.fits (146.8 MB)
-[ok] LEGUS NGC 1566: 3 file, 440.3 MB (42 s)
+[ok] LEGUS NGC 1566: 3 file, 440.3 MB (45 s)
        F438W | 146.8 MB | hlsp_legus_hst_uvis_ngc1566_f438w_v1_drc.fits
            https://archive.stsci.edu/hlsps/legus/ngc1566/hlsp_legus_hst_uvis_ngc1566_f438w_v1_drc.fits
        F555W | 146.8 MB | hlsp_legus_hst_uvis_ngc1566_f555w_v1_drc.fits
@@ -188,7 +188,7 @@ MAST: GLASS-JWST Abell 2744, JWST F115W F200W F444W...
   F200W: hlsp_glass-jwst_jwst_nircam_abell2744_f200w_v1.0_sci.fits (1.9 GB)
   F444W: file trovato in https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/glass-jwst/nircam/hlsp_glass-jwst_jwst_nircam_abell2744_f444w_v1.0_sci.fits
   F444W: hlsp_glass-jwst_jwst_nircam_abell2744_f444w_v1.0_sci.fits (1.9 GB)
-[ok] GLASS-JWST Abell 2744: 3 file, 5.7 GB (10 s)
+[ok] GLASS-JWST Abell 2744: 3 file, 5.7 GB (14 s)
        F115W | 1.9 GB | hlsp_glass-jwst_jwst_nircam_abell2744_f115w_v1.0_sci.fits
            https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/glass-jwst/nircam/hlsp_glass-jwst_jwst_nircam_abell2744_f115w_v1.0_sci.fits
        F200W | 1.9 GB | hlsp_glass-jwst_jwst_nircam_abell2744_f200w_v1.0_sci.fits
@@ -206,7 +206,7 @@ MAST: PHANGS-JWST NGC 628, JWST F770W F1130W F2100W...
   F1130W: hlsp_phangs-jwst_jwst_miri_ngc0628_f1130w_v1p1_img.fits (131.5 MB)
   F2100W: file trovato in https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/phangs-jwst/v1p1/ngc0628/hlsp_phangs-jwst_jwst_miri_ngc0628_f2100w_v1p1_img.fits
   F2100W: hlsp_phangs-jwst_jwst_miri_ngc0628_f2100w_v1p1_img.fits (131.5 MB)
-[ok] PHANGS-JWST NGC 628: 3 file, 394.4 MB (10 s)
+[ok] PHANGS-JWST NGC 628: 3 file, 394.4 MB (22 s)
        F770W | 131.5 MB | hlsp_phangs-jwst_jwst_miri_ngc0628_f770w_v1p1_img.fits
            https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/phangs-jwst/v1p1/ngc0628/hlsp_phangs-jwst_jwst_miri_ngc0628_f770w_v1p1_img.fits
        F1130W | 131.5 MB | hlsp_phangs-jwst_jwst_miri_ngc0628_f1130w_v1p1_img.fits
@@ -224,7 +224,7 @@ MAST: PHANGS-JWST NGC 1566, JWST F770W F1130W F2100W...
   F1130W: hlsp_phangs-jwst_jwst_miri_ngc1566_f1130w_v1p1_img.fits (103.1 MB)
   F2100W: file trovato in https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/phangs-jwst/v1p1/ngc1566/hlsp_phangs-jwst_jwst_miri_ngc1566_f2100w_v1p1_img.fits
   F2100W: hlsp_phangs-jwst_jwst_miri_ngc1566_f2100w_v1p1_img.fits (103.1 MB)
-[ok] PHANGS-JWST NGC 1566: 3 file, 309.4 MB (29 s)
+[ok] PHANGS-JWST NGC 1566: 3 file, 309.4 MB (40 s)
        F770W | 103.1 MB | hlsp_phangs-jwst_jwst_miri_ngc1566_f770w_v1p1_img.fits
            https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/phangs-jwst/v1p1/ngc1566/hlsp_phangs-jwst_jwst_miri_ngc1566_f770w_v1p1_img.fits
        F1130W | 103.1 MB | hlsp_phangs-jwst_jwst_miri_ngc1566_f1130w_v1p1_img.fits
@@ -242,7 +242,7 @@ MAST: CEERS, JWST F115W F200W F444W...
   F200W: hlsp_ceers_jwst_nircam_nircam6_f200w_v0.5_i2d.fits.gz (1.2 GB)
   F444W: file trovato in https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/ceers/nircam/hlsp_ceers_jwst_nircam_nircam6_f444w_v0.5_i2d.fits.gz
   F444W: hlsp_ceers_jwst_nircam_nircam6_f444w_v0.5_i2d.fits.gz (1.3 GB)
-[ok] CEERS: 3 file, 3.8 GB (14 s)
+[ok] CEERS: 3 file, 3.8 GB (15 s)
        F115W | 1.2 GB | hlsp_ceers_jwst_nircam_nircam6_f115w_v0.5_i2d.fits.gz
            https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/ceers/nircam/hlsp_ceers_jwst_nircam_nircam6_f115w_v0.5_i2d.fits.gz
        F200W | 1.2 GB | hlsp_ceers_jwst_nircam_nircam6_f200w_v0.5_i2d.fits.gz
@@ -263,7 +263,7 @@ MAST: JADES GOODS-S, JWST F090W F200W F444W...
   F444W: file trovato in https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/jades/dr2/goods-s/images/hlsp_jades_jwst_nircam_goods-s-deep_f444w_v2.0_drz.fits
   F444W: hlsp_jades_jwst_nircam_goods-s-deep_f444w_v2.0_drz.fits (10.3 GB)
   attenzione: hlsp_jades_jwst_nircam_goods-s-deep_f444w_v2.0_drz.fits supera 4 GB: elencato senza spunta
-[ok] JADES GOODS-S: 3 file, ? (13 s)
+[ok] JADES GOODS-S: 3 file, ? (15 s)
        F090W | 10.3 GB | hlsp_jades_jwst_nircam_goods-s-deep_f090w_v2.0_drz.fits
            https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/jades/dr2/goods-s/images/hlsp_jades_jwst_nircam_goods-s-deep_f090w_v2.0_drz.fits
        F200W | 10.3 GB | hlsp_jades_jwst_nircam_goods-s-deep_f200w_v2.0_drz.fits
@@ -284,7 +284,7 @@ MAST: Abell 2744 Hubble + JWST, JWST F444W...
   249 file nell'elenco, scelgo un mosaico per filtro
   F444W: file trovato in https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:HLSP/glass-jwst/nircam/hlsp_glass-jwst_jwst_nircam_abell2744_f444w_v1.0_sci.fits
   F444W: hlsp_glass-jwst_jwst_nircam_abell2744_f444w_v1.0_sci.fits (1.9 GB)
-[ok] Abell 2744 Hubble + JWST: 3 file, 2.2 GB (21 s)
+[ok] Abell 2744 Hubble + JWST: 3 file, 2.2 GB (22 s)
        F435W | 125.7 MB | hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits
            https://archive.stsci.edu/pub/hlsp/frontier/abell2744/images/hst/v1.0-epoch1/hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits
        F814W | 125.7 MB | hlsp_frontier_hst_acs-60mas_abell2744_f814w_v1.0_drz.fits
@@ -296,12 +296,12 @@ MAST: Abell 2744 Hubble + JWST, JWST F444W...
 MAST: immagini pubbliche di Roman (livelli 3 e 4)...
   Roman: 2000 immagini pubbliche (al massimo 2000), elencate senza spunta
   Roman: i file sono in formato ASDF, non FITS: AutoAstroPipe per ora non li legge
-[ok] Roman: dati pubblici: 2000 file, ? (79 s)
-       F062 | ? | r01022_p_v04024001002001_034m46x63y64_f062_coadd.asdf
-           https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:ROMAN/product/r01022_p_v04024001002001_034m46x63y64_f062_coadd.asdf
-       F146 | ? | r01054_p_v02002001002021_267m27x28y66_f146_coadd.asdf
-           https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:ROMAN/product/r01054_p_v02002001002021_267m27x28y66_f146_coadd.asdf
-       F158 | ? | r01022_p_v08010001001001_228p38x71y53_f158_coadd.asdf
-           https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:ROMAN/product/r01022_p_v08010001001001_228p38x71y53_f158_coadd.asdf
-       F146 | ? | r01028_p_v11012001003001_082m68x29y41_f146_coadd.asdf
-           https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:ROMAN/product/r01028_p_v11012001003001_082m68x29y41_f146_coadd.asdf
+[ok] Roman: dati pubblici: 2000 file, ? (84 s)
+       F146 | ? | r01087_p_v01001001001016_280p42x67y56_f146_coadd.asdf
+           https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:ROMAN/product/r01087_p_v01001001001016_280p42x67y56_f146_coadd.asdf
+       F087 | ? | r01054_p_v01002001002003_267m31x70y64_f087_coadd.asdf
+           https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:ROMAN/product/r01054_p_v01002001002003_267m31x70y64_f087_coadd.asdf
+       F106 | ? | r01054_p_v04005001001023_263m27x29y70_f106_coadd.asdf
+           https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:ROMAN/product/r01054_p_v04005001001023_263m27x29y70_f106_coadd.asdf
+       F062 | ? | r01054_p_v03003001001017_267m27x29y55_f062_coadd.asdf
+           https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:ROMAN/product/r01054_p_v03003001001017_267m27x29y55_f062_coadd.asdf
