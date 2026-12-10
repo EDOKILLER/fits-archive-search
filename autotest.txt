@@ -35,6 +35,7 @@ AUTOTEST Ricerca archivi FITS
 [ok] mosaici: JWST 40 mas e versione più recente
 [ok] mosaici: tre filtri dallo stesso puntamento (CEERS)
 [ok] mosaici: filtro mancante -> None
+[ok] mosaici: indirizzi HLA e archivio statico per gli HLSP vecchi
 [ok] mosaici: indirizzi alternativi per gli HLSP vecchi (HLSP/url/getdata.cgi)
 [ok] firme dei file: messaggio d'errore scartato; FITS, ASDF e file senza firma accettati
 [ok] file già presente ma non valido: cancellato e riscaricato

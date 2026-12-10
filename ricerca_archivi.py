@@ -60,7 +60,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.7"
+VERSIONE = "1.8"
 # lista condivisa con Atlante Celeste: oggetti da cercare con calma
 FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
@@ -1432,12 +1432,29 @@ def trova_file_ricetta(ricetta, log=print):
             spunta = not (dim and dim > SOGLIA_SENZA_SPUNTA)
             candidati = url_candidati(p["uri"], p["nome"], url_oss.get(p["obsid"]))
             if len(candidati) > 1:          # HLSP vecchio: si prova quale indirizzo manda davvero il FITS
-                buoni = [u for u in candidati if prova_url_fits(u)]
-                if buoni:
-                    log(f"  {f.upper()}: file trovato in {buoni[0].split('?')[0][:110]}")
-                    candidati = buoni + [u for u in candidati if u not in buoni]
+                buono, risposte = None, []
+                ordine = list(range(len(candidati)))
+                k_noto = cache.get("indice_buono_" + prov)
+                if k_noto is not None and k_noto < len(ordine):      # lo schema che ha funzionato prima
+                    ordine.remove(k_noto)
+                    ordine.insert(0, k_noto)
+                for k_u in ordine:
+                    u = candidati[k_u]
+                    ok, descr = prova_url(u, timeout=20)
+                    risposte.append((u, descr))
+                    if ok:
+                        buono = u
+                        cache["indice_buono_" + prov] = k_u
+                        break
+                if buono:
+                    log(f"  {f.upper()}: file trovato in {buono[:140]}")
+                    candidati = [buono] + [u for u in candidati if u != buono]
                 else:
                     log(f"  {f.upper()}: nessun indirizzo ha risposto con un FITS; li riprovo al download")
+                    if not cache.get("dettagli_" + prov):
+                        cache["dettagli_" + prov] = True
+                        for u, descr in risposte:
+                            log(f"      {u[:120]}\n        -> {descr}")
             righe.append(_risultato(
                 archivio="MAST", telescopio=parte["telescopio"], cartella_telescopio=parte["telescopio"],
                 tipo="Spaziale", strumento=strumenti.get(p["obsid"], "") or prov, filtro=f.upper(), livello="4",
@@ -1627,26 +1644,91 @@ def prova_url_fits(url, timeout=30):
     return inizio.startswith(b"SIMPLE") or inizio.startswith(b"\x1f\x8b")
 
 
+def prova_url(url, timeout=30):
+    """Legge i primi byte di un indirizzo. Restituisce (è un FITS?, descrizione breve
+    della risposta) - la descrizione serve alla diagnostica."""
+    req = urllib.request.Request(url, headers={**INTESTAZIONI_HTTP, "Range": "bytes=0-79"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            inizio = r.read(80)
+            stato, tipo, finale = r.status, r.headers.get("Content-Type", ""), r.geturl()
+    except urllib.error.HTTPError as e:
+        return False, f"HTTP {e.code}"
+    except Exception as e:
+        return False, f"{type(e).__name__}: {str(e)[:60]}"
+    if inizio.startswith(b"SIMPLE") or inizio.startswith(b"\x1f\x8b"):
+        return True, "FITS"
+    testo = inizio.decode("utf-8", "replace").replace("\n", " ").replace("\r", " ").strip()[:60]
+    altrove = f" -> {finale[:70]}" if finale != url else ""
+    return False, f"HTTP {stato} {tipo[:25]}{altrove}: «{testo}»"
+
+
+def prova_url_fits(url, timeout=30):
+    return prova_url(url, timeout)[0]
+
+
+def _https(u):
+    return "https://" + u.split("://", 1)[1] if u.startswith("http://") else u
+
+
+def _indirizzi_statici_hlsp(nome_file):
+    """Percorsi possibili nell'archivio statico di STScI per gli HLSP vecchi
+    (https://archive.stsci.edu/pub/hlsp/<progetto>/... e /hlsps/...)."""
+    n = nome_file.lower()
+    m = re.match(r"hlsp_([a-z0-9\-]+)_", n)
+    if not m:
+        return []
+    prog = m.group(1)
+    sotto = []
+    if prog == "frontier":
+        mm = re.match(r"hlsp_frontier_hst_[a-z0-9]+-\d+mas(?:-selfcal)?_([a-z0-9]+)", n)
+        mv = re.search(r"_(v\d+\.\d+(?:-epoch\d)?)_", n)
+        if mm and mv:
+            ver = [mv.group(1)] if "epoch" in mv.group(1) else [mv.group(1) + "-epoch2", mv.group(1) + "-epoch1", mv.group(1)]
+            sotto += [f"frontier/{mm.group(1)}/images/hst/{v}" for v in ver]
+    elif prog == "candels":
+        mm = re.search(r"_(gs|gn|cos|egs|uds)-([a-z0-9]+)_", n)
+        mv = re.search(r"_(v\d+\.\d+)_", n)
+        campi = {"gs": "goods-s", "gn": "goods-n", "cos": "cosmos", "egs": "egs", "uds": "uds"}
+        if mm and mv:
+            sotto += [f"candels/{campi[mm.group(1)]}/{mm.group(1)}-{mm.group(2)}/{mv.group(1)}"]
+    elif prog == "legus":
+        mm = re.match(r"hlsp_legus_hst_[a-z0-9\-]+_([a-z0-9\-]+?)_f\d", n)
+        if mm:
+            sotto += [f"legus/{mm.group(1)}", f"legus/{mm.group(1).split('-')[0]}"]
+    sotto.append(prog)
+    out = []
+    for radice in ("https://archive.stsci.edu/hlsps/", "https://archive.stsci.edu/pub/hlsp/"):
+        out += [f"{radice}{x}/{nome_file}" for x in sotto]
+    return out
+
+
 def url_candidati(uri, nome_file, url_osservazione=None):
     """Indirizzi possibili per un prodotto MAST, dal più probabile.
-    Gli HLSP vecchi (Frontier Fields, LEGUS, CANDELS, XDF...) hanno un dataURI
+    Gli HLSP vecchi (Frontier Fields, LEGUS, CANDELS...) hanno un dataURI
     «mast:HLSP/url/cgi-bin/getdata.cgi?dataset=...» che il servizio Download di
-    MAST non sa servire (risponde con un errore di pochi byte): i file veri sono
-    nell'archivio statico https://archive.stsci.edu/pub/hlsp/..."""
+    MAST non sa servire (risponde con un errore di pochi byte). Il dataURL
+    dell'osservazione punta invece all'Hubble Legacy Archive:
+    http://hla.stsci.edu/cgi-bin/getdata.cgi?dataset=... (diagnostica dell'8/11)."""
     uri = str(uri)
     mast = URL_MAST_DOWNLOAD + urllib.parse.quote(uri, safe=":/")
     if not uri.startswith("mast:HLSP/url/"):
         if uri.startswith("mast:HLSP/"):      # riserva: l'archivio statico degli HLSP
             return [mast, "https://archive.stsci.edu/hlsps/" + uri[len("mast:HLSP/"):]]
         return [mast]
+    resto = uri[len("mast:HLSP/url/"):]                     # cgi-bin/getdata.cgi?dataset=...
+    m = re.search(r"dataset=([^&]+)", resto)
+    dataset = urllib.parse.unquote(m.group(1)) if m else _base_nome(nome_file) or nome_file
     out = []
     u = str(url_osservazione or "")
     if u.startswith("http"):
-        u = "https://" + u.split("://", 1)[1] if u.startswith("http://archive.stsci.edu") else u
-        cartella, ultimo = u.rsplit("/", 1)
-        out.append(u if ultimo == nome_file else f"{cartella}/{nome_file}")
-    out.append("https://archive.stsci.edu/" + uri[len("mast:HLSP/url/"):])
-    out.append(mast)
+        out += [_https(u), u]
+    for host in ("https://hla.stsci.edu/", "http://hla.stsci.edu/"):
+        out += [host + resto,
+                f"{host}cgi-bin/getdata.cgi?dataset={dataset}&filename={nome_file}",
+                f"{host}cgi-bin/getdata.cgi?download=1&filename={nome_file}"]
+    out += _indirizzi_statici_hlsp(nome_file)
+    out += ["https://archive.stsci.edu/" + resto, mast]
     return list(dict.fromkeys(out))
 
 
@@ -2763,8 +2845,17 @@ def autotest_mosaici(verifica):
                       "hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits",
                       "http://archive.stsci.edu/pub/hlsp/frontier/abell2744/images/hst/v1.0-epoch2/"
                       "hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits")
-    verifica(len(c) == 3 and c[0].startswith("https://archive.stsci.edu/pub/hlsp/frontier/abell2744/")
-             and c[1] == "https://archive.stsci.edu/cgi-bin/getdata.cgi?dataset=hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz"
+    c2 = url_candidati("mast:HLSP/url/cgi-bin/getdata.cgi?dataset=hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz",
+                       "hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits",
+                       "http://hla.stsci.edu/cgi-bin/getdata.cgi?dataset=hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz")
+    statici = _indirizzi_statici_hlsp("hlsp_candels_hst_acs_gs-tot_f606w_v1.0_drz.fits")
+    verifica(c2[0] == "https://hla.stsci.edu/cgi-bin/getdata.cgi?dataset=hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz"
+             and "https://archive.stsci.edu/pub/hlsp/frontier/abell2744/images/hst/v1.0-epoch2/"
+                 "hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits" in c2
+             and "https://archive.stsci.edu/hlsps/candels/goods-s/gs-tot/v1.0/hlsp_candels_hst_acs_gs-tot_f606w_v1.0_drz.fits" in statici
+             and any("legus/ngc628-c/" in x for x in _indirizzi_statici_hlsp("hlsp_legus_hst_acs_ngc628-c_f435w_v1_drc.fits"))
+             and c2[-1].startswith(URL_MAST_DOWNLOAD), "mosaici: indirizzi HLA e archivio statico per gli HLSP vecchi")
+    verifica(len(c) > 3 and c[-1].startswith(URL_MAST_DOWNLOAD)
              and url_candidati("mast:HLSP/phangs-jwst/v1p1/a.fits", "a.fits")
              == [URL_MAST_DOWNLOAD + "mast:HLSP/phangs-jwst/v1p1/a.fits", "https://archive.stsci.edu/hlsps/phangs-jwst/v1p1/a.fits"]
              and url_candidati("mast:JWST/product/b.fits", "b.fits") == [URL_MAST_DOWNLOAD + "mast:JWST/product/b.fits"],
