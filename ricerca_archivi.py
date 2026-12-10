@@ -14,7 +14,8 @@ Programma con finestra (Ubuntu e Windows 11). Dato il nome di un oggetto
      dimensione, se l'immagine contiene davvero l'oggetto (confrontando le
      coordinate con l'impronta dell'immagine) e la distanza dal centro;
   3) scarichi i file spuntati: vengono salvati in
-         <cartella dati>/<TELESCOPIO>/<OGGETTO>/
+         <cartella dati>/<OGGETTO>/<TELESCOPIO>/   (dalla 1.5: una cartella per
+     oggetto, dentro una sottocartella per telescopio: JWST, HST, CHANDRA...)
      (le sottocartelle vengono create se mancano) e, dopo il download,
      il programma verifica con il WCS del file che l'oggetto sia nel campo;
   4) «Mosaici consigliati» (dalla 1.4): mosaici HLSP di livello 4 di Hubble e
@@ -59,7 +60,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.4"
+VERSIONE = "1.5"
 # lista condivisa con Atlante Celeste: oggetti da cercare con calma
 FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
@@ -1158,7 +1159,7 @@ def verifica_wcs(percorso, ra, dec):
 # ricerca: tanti oggetti in un campo, tre filtri per un'immagine a colori con
 # AutoAstroPipe. Su MAST si cercano per "provenance name" (es. FRONTIER).
 # =============================================================================
-CARTELLA_MOSAICI = "MOSAICI_HLSP"       # <cartella dati>/MOSAICI_HLSP/Mosaico_<nome>/
+CARTELLA_MOSAICI = "MOSAICI_HLSP"       # usata fino alla 1.4: <cartella dati>/MOSAICI_HLSP/Mosaico_<nome>/
 RAGGIO_MOSAICO_DEG = 0.02               # cono di ricerca attorno al centro del campo
 MAX_OSSERVAZIONI_MOSAICO = 500
 
@@ -1236,7 +1237,8 @@ AVVERTENZE_MOSAICI = (
     "• Livello 4 = prodotti dei gruppi di ricerca: più curati ma con nomi e formati meno uniformi. "
     "Se manca un filtro il registro lo dice.\n"
     "• Roman: le immagini sono in formato ASDF, che AutoAstroPipe per ora non legge.\n"
-    "• I file finiscono in <cartella dati>/MOSAICI_HLSP/Mosaico_<nome>/: è la cartella da aprire con AutoAstroPipe."
+    "• I file finiscono in <cartella dati>/Mosaico_<nome>/<TELESCOPIO>/: in AutoAstroPipe scegli come cartella madre "
+    "Mosaico_<nome> e lascia che copi i FITS dalle sottocartelle."
 )
 
 ESCLUSI_MOSAICO = {"wht", "exp", "rms", "err", "ctx", "seg", "bkg", "psf", "var", "mask", "cat", "weight",
@@ -1428,7 +1430,7 @@ def trova_file_ricetta(ricetta, log=print):
             dim = int(p["size"]) if p.get("size") is not None else None
             spunta = not (dim and dim > SOGLIA_SENZA_SPUNTA)
             righe.append(_risultato(
-                archivio="MAST", telescopio=parte["telescopio"], cartella_telescopio=CARTELLA_MOSAICI,
+                archivio="MAST", telescopio=parte["telescopio"], cartella_telescopio=parte["telescopio"],
                 tipo="Spaziale", strumento=strumenti.get(p["obsid"], "") or prov, filtro=f.upper(), livello="4",
                 dimensione=dim, ra_centro=ricetta["ra"], dec_centro=ricetta["dec"], target=prov,
                 id_oss=p["obsid"], nome_file=nome_file_sicuro(p["nome"]), contiene=True, distanza=0.0,
@@ -1481,9 +1483,42 @@ def nome_cartella_mosaico(ricetta):
 # DOWNLOAD
 # =============================================================================
 def destinazione(base, r, cartella_oggetto):
-    cart_tel = cartella_esistente(base, r["cartella_telescopio"] or "ALTRO")
-    cart_ogg = cartella_esistente(cart_tel, cartella_oggetto)
-    return cart_ogg / r["nome_file"]
+    """<cartella dati>/<OGGETTO>/<TELESCOPIO>/<file> (dalla 1.5)."""
+    cart_ogg = cartella_esistente(base, cartella_oggetto)
+    cart_tel = cartella_esistente(cart_ogg, r["cartella_telescopio"] or "ALTRO")
+    return cart_tel / r["nome_file"]
+
+
+def destinazioni_vecchie(base, r, cartella_oggetto):
+    """Dove la 1.4 e le precedenti salvavano lo stesso file."""
+    base = Path(base)
+    tel = r["cartella_telescopio"] or "ALTRO"
+    out = [cartella_esistente(cartella_esistente(base, tel), cartella_oggetto) / r["nome_file"]]
+    if str(cartella_oggetto).startswith("Mosaico_"):
+        out.append(cartella_esistente(cartella_esistente(base, CARTELLA_MOSAICI), cartella_oggetto) / r["nome_file"])
+    return out
+
+
+def sposta_da_vecchia_cartella(base, r, cartella_oggetto):
+    """Se il file (o il suo .part) è già stato scaricato nella struttura vecchia
+    <TELESCOPIO>/<OGGETTO>/, lo sposta in <OGGETTO>/<TELESCOPIO>/ invece di
+    riscaricarlo. Restituisce il percorso vecchio se ha spostato qualcosa."""
+    nuovo = destinazione(base, r, cartella_oggetto)
+    if nuovo.exists():
+        return None
+    for vecchio in destinazioni_vecchie(base, r, cartella_oggetto):
+        for suffisso in ("", ".part"):
+            v = vecchio.with_name(vecchio.name + suffisso)
+            if v.is_file() and v != nuovo.with_name(nuovo.name + suffisso):
+                nuovo.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(v), str(nuovo.with_name(nuovo.name + suffisso)))
+                for cartella in (v.parent, v.parent.parent):      # toglie le cartelle vecchie rimaste vuote
+                    try:
+                        cartella.rmdir()
+                    except OSError:
+                        pass
+                return v
+    return None
 
 
 def scarica_file(url, dest, dimensione_attesa, ferma, progresso):
@@ -2217,13 +2252,14 @@ class App(tk.Tk):
                                                "Il registro dice quali HLSP ci sono in quel campo.")
         else:
             tot = sum(r["dimensione"] or 0 for r in self.risultati if r["selezionato"])
-            cartella = self._base() / CARTELLA_MOSAICI / self.oggetto["cartella"]
+            cartella = cartella_esistente(self._base(), self.oggetto["cartella"])
             self._scrivi_log(f"{ricetta['nome']}: {n} file, in tutto {formatta_dimensione(tot) if tot else '?'}. "
                              f"Dopo «Scarica selezionati» saranno in {cartella}")
             if mancanti:
                 self._scrivi_log(f"Filtri non trovati: {', '.join(mancanti)} (si può fare l'immagine con quelli presenti)")
             if ricetta["ra"] is not None:
-                self._scrivi_log(f"Poi apri la cartella con AutoAstroPipe: {cartella}")
+                self._scrivi_log(f"Poi in AutoAstroPipe scegli come cartella madre {cartella} "
+                                 f"(i FITS delle sottocartelle HST/JWST vengono copiati lì)")
         self._aggiorna_filtro_telescopi()
         self._riempi_tabella()
         self._aggiorna_stato_pulsanti()
@@ -2410,6 +2446,13 @@ class App(tk.Tk):
                 if self.ferma.is_set():
                     break
                 r = self.risultati[i]
+                try:
+                    vecchio = sposta_da_vecchia_cartella(base, r, ogg["cartella"])
+                    if vecchio:
+                        self.coda.put(("log", f"{r['nome_file']}: già scaricato nella cartella vecchia, "
+                                              f"spostato da {vecchio.parent}"))
+                except OSError as e:
+                    self.coda.put(("log", f"{r['nome_file']}: non riesco a spostarlo dalla cartella vecchia ({e})"))
                 dest = destinazione(base, r, ogg["cartella"])
                 self.coda.put(("progresso", (n, len(indici), r["nome_file"], 0, r["dimensione"])))
                 ultimo = [0.0]
@@ -2520,10 +2563,20 @@ def autotest():
                                 dimensione=1234, contiene=True, distanza=0.5)]
             sh, bat = scrivi_script_download(Path(d) / "r", Path(d), righe, "NGC_346", "scarica_test")
             testo = sh.read_text(encoding="utf-8")
-            verifica("JWST/NGC_346/prova_i2d.fits" in testo and "-C -" in testo, "script .sh")
+            verifica("NGC_346/JWST/prova_i2d.fits" in testo and "-C -" in testo, "script .sh (cartella OGGETTO/TELESCOPIO)")
             verifica("%%%%20" in bat.read_text(encoding="utf-8"), "script .bat")
             scrivi_csv(Path(d) / "r" / "t.csv", righe, "NGC 346", 14.77, -72.17, Path(d), "NGC_346")
             verifica((Path(d) / "r" / "t.csv").stat().st_size > 100, "tabella CSV")
+            vecchio = Path(d) / "HST" / "M_1" / "a_drz.fits"
+            vecchio.parent.mkdir(parents=True)
+            vecchio.write_bytes(b"x" * 10)
+            rh = _risultato(cartella_telescopio="HST", nome_file="a_drz.fits")
+            spostato = sposta_da_vecchia_cartella(Path(d), rh, "M_1")
+            nuovo = Path(d) / "M_1" / "HST" / "a_drz.fits"
+            verifica(spostato == vecchio and nuovo.stat().st_size == 10 and not (Path(d) / "HST").exists()
+                     and destinazione(Path(d), _risultato(cartella_telescopio="JWST", nome_file="b.fits"), "M_1")
+                     == Path(d) / "M_1" / "JWST" / "b.fits",
+                     "cartelle M_1/HST, M_1/JWST; file vecchio HST/M_1 spostato")
         r = cerca_catalogo_incluso("M16")
         verifica(r is not None and abs(r[0] - 274.70) < 0.05 and abs(r[1] + 13.81) < 0.05, f"catalogo incluso: M16 -> {r and r[2]}")
         r2 = cerca_catalogo_incluso("ngc 346")

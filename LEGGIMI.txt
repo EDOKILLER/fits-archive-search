@@ -1,4 +1,4 @@
-RICERCA ARCHIVI FITS 1.4 - cerca e scarica immagini dei telescopi
+RICERCA ARCHIVI FITS 1.5 - cerca e scarica immagini dei telescopi
 =================================================================
 © 2026 Edoardo Battistel
 
@@ -13,7 +13,7 @@ Contenuto di questa cartella
 Creare l'eseguibile (una volta per sistema operativo)
 ----------------------------------------------------
 UBUNTU, nel terminale:
-    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.4
+    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.5
     bash crea_eseguibile_ubuntu.sh
 WINDOWS 11: installa Python da python.org ("Add python.exe to PATH"),
     poi doppio clic su crea_eseguibile_windows.bat
@@ -36,7 +36,11 @@ Come si usa
 -----------
 1) "Cartella dati": dove salvare (es. ~/Scrivania/Astronomia). Si cambia con
    "Scegli...". Le sottocartelle vengono create da sole:
-        <cartella dati>/<TELESCOPIO>/<OGGETTO>/file.fits
+        <cartella dati>/<OGGETTO>/<TELESCOPIO>/file.fits
+   per esempio  Astronomia/M_1/JWST/   Astronomia/M_1/HST/   Astronomia/M_1/CHANDRA/
+   (dalla 1.5; prima era <TELESCOPIO>/<OGGETTO>/). I file già scaricati con
+   la struttura vecchia non vengono riscaricati: premendo "Scarica" vengono
+   spostati nella cartella nuova.
    Se esiste già una cartella con lo stesso nome (anche con maiuscole diverse)
    viene riusata.
 2) Scrivi il nome (NGC 346, IC 1234, M 42...) oppure incolla le coordinate,
@@ -65,8 +69,9 @@ Mosaici consigliati (novità della 1.4)
   Scegli una riga e premi "Trova i file" (o doppio clic): il programma cerca
   su MAST e mette nella tabella un mosaico per filtro, già spuntato.
   Poi "Scarica selezionati". I file vanno in
-        <cartella dati>/MOSAICI_HLSP/Mosaico_<nome>/
-  ed è proprio quella la cartella da aprire con AutoAstroPipe.
+        <cartella dati>/Mosaico_<nome>/<TELESCOPIO>/   (es. Mosaico_HFF_Abell_2744/HST/)
+  In AutoAstroPipe scegli come cartella madre Mosaico_<nome>: si accorge
+  che i FITS sono nelle sottocartelle e propone di copiarli.
   Attenzione:
     - alcuni mosaici sono enormi: GLASS ~2 GB, CEERS ~1,2 GB, JADES ~10 GB per
       filtro. I file oltre 4 GB sono elencati SENZA spunta: spuntali tu se

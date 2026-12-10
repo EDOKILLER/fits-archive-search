@@ -11,9 +11,10 @@ AUTOTEST Ricerca archivi FITS
 [ok] filtro sul livello
 [ok] riquadro per Chandra (RA = 0)
 [ok] nomi dei telescopi
-[ok] script .sh
+[ok] script .sh (cartella OGGETTO/TELESCOPIO)
 [ok] script .bat
 [ok] tabella CSV
+[ok] cartelle M_1/HST, M_1/JWST; file vecchio HST/M_1 spostato
 [ok] catalogo incluso: M16 -> M 16 / NGC 6611 (Eagle Nebula) — catalogo OpenNGC incluso nel programma
 [ok] catalogo incluso: NGC 346
 [ok] catalogo incluso: nome comune 'Eagle Nebula'
