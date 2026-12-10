@@ -56,7 +56,9 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.1"
+VERSIONE = "1.2"
+# lista condivisa con Atlante Celeste: oggetti da cercare con calma
+FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
 CARTELLA_RICERCHE = "_ricerche_archivi"
 
@@ -476,13 +478,21 @@ def cerca_mast(ra, dec, raggio_deg, livelli, log):
 def _sia_irsa(ra, dec, raggio_deg, collezione, log, etichetta):
     import astropy.units as u
     import pyvo
-    svc = pyvo.dal.SIA2Service(URL_IRSA_SIA)
+    try:
+        svc = pyvo.dal.SIA2Service(URL_IRSA_SIA)
+    except Exception:
+        time.sleep(5)                      # il servizio a volte non risponde al primo colpo
+        svc = pyvo.dal.SIA2Service(URL_IRSA_SIA)
     argomenti = dict(pos=(ra * u.deg, dec * u.deg, raggio_deg * u.deg), maxrec=MAX_RISULTATI_ARCHIVIO)
     if collezione:
         argomenti["collection"] = collezione
     log(f"{etichetta}: interrogazione...")
-    tab = svc.search(**argomenti).to_table()
-    return tab
+    try:
+        return svc.search(**argomenti).to_table()
+    except Exception as e:
+        log(f"{etichetta}: nessuna risposta ({type(e).__name__}), nuovo tentativo tra 5 s...")
+        time.sleep(5)
+        return pyvo.dal.SIA2Service(URL_IRSA_SIA).search(**argomenti).to_table()
 
 
 def livello_ammesso(valore, livelli):
@@ -587,7 +597,7 @@ def cerca_chandra(ra, dec, raggio_deg, livelli, log):
         scala = _val(r, "imgscale")
         assi = [int(x) for x in re.findall(r"\d+", str(_val(r, "naxis", predefinito="")))]
         s_region = None
-        if rc is not None and dc is not None and scala and len(assi) >= 2:
+        if rc is not None and dc is not None and scala is not None and len(assi) >= 2:
             sc = np.abs(np.ravel(np.asarray(scala, dtype=float)))
             sx, sy = (sc[0], sc[1] if len(sc) > 1 else sc[0])
             s_region = f"BOX ICRS {rc} {dc} {assi[0] * sx} {assi[1] * sy}"
@@ -667,7 +677,7 @@ def completa_verifica(risultati, ra, dec):
 # RISOLUZIONE DEI NOMI: da nome, nome comune (anche italiano) o link di Wikipedia
 # alle coordinate. Più fonti in fila: se una non risponde si passa alla successiva.
 # =============================================================================
-INTESTAZIONI_HTTP = {"User-Agent": "RicercaArchiviFITS/1.1 (programma di astronomia amatoriale)"}
+INTESTAZIONI_HTTP = {"User-Agent": "RicercaArchiviFITS/1.2 (programma di astronomia amatoriale)"}
 TIMEOUT_NOMI = 12                    # secondi per ogni servizio di risoluzione dei nomi
 FILE_OPENNGC = "openngc_compatto.csv"
 URL_SESAME = ["https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/SNV?",
@@ -1008,7 +1018,31 @@ def cerca_wikipedia(testo):
     raise LookupError("le voci trovate non hanno coordinate celesti")
 
 
+def con_tempo_massimo(funzione, secondi, *argomenti):
+    """Esegue la funzione in un thread: se non finisce entro 'secondi' si rinuncia
+    (alcune librerie aspettano minuti prima di arrendersi)."""
+    esito = {}
+
+    def corpo():
+        try:
+            esito["r"] = funzione(*argomenti)
+        except Exception as e:
+            esito["e"] = e
+    t = threading.Thread(target=corpo, daemon=True)
+    t.start()
+    t.join(secondi)
+    if t.is_alive():
+        raise TimeoutError(f"nessuna risposta in {secondi} s")
+    if "e" in esito:
+        raise esito["e"]
+    return esito.get("r")
+
+
 def cerca_simbad(nome):
+    return con_tempo_massimo(_cerca_simbad, 20, nome)
+
+
+def _cerca_simbad(nome):
     from astroquery.simbad import Simbad
     from astropy.coordinates import SkyCoord
     import astropy.units as u
@@ -1037,15 +1071,20 @@ def risolvi_nome(nome, log=None):
         return ra, dec, "coordinate scritte nel campo del nome"
     except ValueError:
         pass
-    if link_wikipedia(testo):
-        fonti = [("Wikipedia/Wikidata", cerca_wikipedia)]
+    fonti_nome = [("soprannomi del programma", cerca_soprannome),
+                  ("catalogo OpenNGC incluso", cerca_catalogo_incluso),
+                  ("NED", cerca_ned),
+                  ("Wikidata / Wikipedia", cerca_wikipedia),
+                  ("Sesame (CDS / Harvard)", cerca_sesame),
+                  ("SIMBAD", cerca_simbad)]
+    lw = link_wikipedia(testo)
+    if lw:
+        # prima la voce del link; se non ha coordinate si cerca il suo titolo con le altre fonti
+        titolo = lw[1]
+        fonti = [("Wikipedia (link)", cerca_wikipedia)] + [
+            (f"{et} con «{titolo}»", (lambda _t, f=f: f(titolo))) for et, f in fonti_nome if f is not cerca_wikipedia]
     else:
-        fonti = [("soprannomi del programma", cerca_soprannome),
-                 ("catalogo OpenNGC incluso", cerca_catalogo_incluso),
-                 ("Sesame (CDS / Harvard)", cerca_sesame),
-                 ("NED", cerca_ned),
-                 ("Wikidata / Wikipedia", cerca_wikipedia),
-                 ("SIMBAD", cerca_simbad)]
+        fonti = fonti_nome
     errori = []
     for etichetta, funzione in fonti:
         t0 = time.time()
@@ -1064,6 +1103,24 @@ def risolvi_nome(nome, log=None):
     raise ValueError(f"Non trovo le coordinate di «{testo}».\n\nTentativi:\n" + "\n".join(errori) +
                      "\n\nProva con un nome di catalogo (M 16, NGC 6611), con il link della voce di "
                      "Wikipedia, oppure incolla le coordinate nel campo «Coordinate».")
+
+
+def leggi_lista_da_cercare():
+    """Oggetti messi da parte (anche da Atlante Celeste): lista di dict nome, ra, dec, tipo."""
+    try:
+        d = json.loads(FILE_LISTA_DA_CERCARE.read_text(encoding="utf-8"))
+        return [x for x in d if isinstance(x, dict) and x.get("nome")] if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def scrivi_lista_da_cercare(lista):
+    try:
+        tmp = FILE_LISTA_DA_CERCARE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(lista, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, FILE_LISTA_DA_CERCARE)
+    except OSError:
+        pass
 
 
 def verifica_wcs(percorso, ra, dec):
@@ -1307,6 +1364,9 @@ class App(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self._chiudi)
         self.after(100, self._controlla_coda)
         self._aggiorna_stato_pulsanti()
+        self._aggiorna_lista()
+        self.bind("<FocusIn>", lambda e: self._aggiorna_lista() if e.widget is self else None)
+        self._oggetto_iniziale()
 
     # -------------------------------------------------------------- stile/zoom
     def _prepara_stile(self):
@@ -1423,6 +1483,16 @@ class App(tk.Tk):
         self.var_tutti = tk.BooleanVar(value=False)
         ttk.Checkbutton(fr_opz, text="Mostra anche i file che NON contengono l'oggetto",
                         variable=self.var_tutti, command=self._riempi_tabella).pack(side=tk.LEFT)
+        fr_lista = ttk.Frame(rc)
+        fr_lista.grid(row=3, column=0, columnspan=7, sticky="ew", pady=(6, 0))
+        ttk.Label(fr_lista, text="⭐ Da cercare:").pack(side=tk.LEFT)
+        self.var_lista = tk.StringVar()
+        self.cb_lista = ttk.Combobox(fr_lista, textvariable=self.var_lista, state="readonly", width=46)
+        self.cb_lista.pack(side=tk.LEFT, padx=6)
+        self.cb_lista.bind("<<ComboboxSelected>>", lambda e: self._usa_da_lista())
+        ttk.Button(fr_lista, text="Rimuovi dalla lista", command=self._rimuovi_da_lista).pack(side=tk.LEFT)
+        self.lbl_lista = ttk.Label(fr_lista, text="", foreground="#555")
+        self.lbl_lista.pack(side=tk.LEFT, padx=8)
 
         self.lbl_oggetto = ttk.Label(radice, text="Scrivi un nome (es. NGC 346) o incolla le coordinate, poi Cerca.",
                                      font=self.font_titolo)
@@ -1539,6 +1609,48 @@ class App(tk.Tk):
                 subprocess.Popen(["xdg-open", str(p)])
         except Exception as e:
             messagebox.showerror("Errore", str(e))
+
+    # -------------------------------------------------------------- lista da cercare
+    def _aggiorna_lista(self):
+        self.lista = leggi_lista_da_cercare()
+        voci = [f"{x['nome']}" + (f"  ({x['tipo']})" if x.get("tipo") else "") for x in self.lista]
+        self.cb_lista.configure(values=voci)
+        self.lbl_lista.configure(text=f"{len(voci)} oggetti messi da parte (anche da Atlante Celeste)" if voci
+                                 else "vuota: aggiungi oggetti da Atlante Celeste")
+        if self.var_lista.get() not in voci:
+            self.var_lista.set("")
+
+    def _usa_da_lista(self):
+        i = self.cb_lista.current()
+        if 0 <= i < len(self.lista):
+            x = self.lista[i]
+            self.var_nome.set(x["nome"])
+            if x.get("ra") is not None and x.get("dec") is not None:
+                self.var_coord.set(f"{float(x['ra']):.6f} {float(x['dec']):+.6f}")
+            else:
+                self.var_coord.set("")
+            self._scrivi_log(f"Dalla lista: {x['nome']} — premi Cerca")
+
+    def _rimuovi_da_lista(self):
+        i = self.cb_lista.current()
+        if 0 <= i < len(self.lista):
+            nome = self.lista[i]["nome"]
+            lista = [x for x in leggi_lista_da_cercare() if x.get("nome") != nome]
+            scrivi_lista_da_cercare(lista)
+            self.var_lista.set("")
+            self._aggiorna_lista()
+            self._scrivi_log(f"Tolto dalla lista: {nome}")
+
+    def _oggetto_iniziale(self):
+        """Avvio da Atlante Celeste: --oggetto NOME --coordinate "RA DEC" -> ricerca immediata."""
+        a = sys.argv
+        if "--oggetto" in a:
+            try:
+                self.var_nome.set(a[a.index("--oggetto") + 1])
+                self.var_coord.set(a[a.index("--coordinate") + 1] if "--coordinate" in a else "")
+                self.after(600, self._cerca)
+            except IndexError:
+                pass
 
     def _base(self):
         return Path(self.var_base.get()).expanduser()
@@ -1989,6 +2101,13 @@ def autotest():
         e = {"claims": {"P6257": [{"mainsnak": {"datavalue": {"value": {"amount": "+274.7"}}}}],
                         "P6258": [{"mainsnak": {"datavalue": {"value": {"amount": "-13.8"}}}}]}}
         verifica(coordinate_wikidata(e) == (274.7, -13.8), "coordinate da Wikidata")
+        global FILE_LISTA_DA_CERCARE
+        vecchia = FILE_LISTA_DA_CERCARE
+        with tempfile.TemporaryDirectory() as d:
+            FILE_LISTA_DA_CERCARE = Path(d) / "lista.json"
+            scrivi_lista_da_cercare([{"nome": "M 16", "ra": 274.7, "dec": -13.8, "tipo": "nebulosa"}])
+            verifica(leggi_lista_da_cercare()[0]["nome"] == "M 16", "lista 'da cercare' condivisa con Atlante Celeste")
+        FILE_LISTA_DA_CERCARE = vecchia
         import astropy, pyvo
         from astroquery.mast import Observations   # noqa: F401
         from astropy.wcs import WCS                 # noqa: F401
@@ -2024,6 +2143,13 @@ def diagnostica():
                   if r else f"[--] {f.__name__}('{nome}'): non trovato")
         except Exception as e:
             print(f"[ERRORE] {f.__name__}('{nome}'): {type(e).__name__}: {str(e)[:200]} ({time.time() - t0:.1f} s)")
+    for prova in ("https://en.wikipedia.org/wiki/Pillars_of_Creation", "Pilastri della Creazione", "Horsehead Nebula"):
+        t0 = time.time()
+        try:
+            r = risolvi_nome(prova)
+            print(f"[ok] risolvi_nome('{prova}') -> {r[0]:.4f} {r[1]:+.4f}  {r[2]}  ({time.time() - t0:.1f} s)")
+        except Exception as e:
+            print(f"[ERRORE] risolvi_nome('{prova}'): {str(e)[:300]}")
     try:
         ra, dec, fonte = risolvi_nome("NGC 346")
         print(f"[ok] risolvi_nome('NGC 346') -> {ra:.5f} {dec:.5f} ({fonte})")

@@ -1,4 +1,4 @@
-RICERCA ARCHIVI FITS 1.1 - cerca e scarica immagini dei telescopi
+RICERCA ARCHIVI FITS 1.2 - cerca e scarica immagini dei telescopi
 =================================================================
 
 Contenuto di questa cartella
@@ -12,7 +12,7 @@ Contenuto di questa cartella
 Creare l'eseguibile (una volta per sistema operativo)
 ----------------------------------------------------
 UBUNTU, nel terminale:
-    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.1
+    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.2
     bash crea_eseguibile_ubuntu.sh
 WINDOWS 11: installa Python da python.org ("Add python.exe to PATH"),
     poi doppio clic su crea_eseguibile_windows.bat
@@ -59,14 +59,21 @@ Come vengono trovate le coordinate dal nome
   Il programma prova queste fonti in ordine e si ferma alla prima che risponde:
     1. soprannomi famosi e nomi italiani (tabella nel programma, senza Internet)
     2. catalogo OpenNGC incluso: NGC, IC, Messier e nomi comuni (senza Internet)
-    3. Sesame (CDS di Strasburgo, poi copia di Harvard)
-    4. NED (NASA/IPAC)
-    5. Wikidata / Wikipedia, in italiano e in inglese
-    6. SIMBAD
+    3. NED (NASA/IPAC)
+    4. Wikidata / Wikipedia, in italiano e in inglese
+    5. Sesame (CDS di Strasburgo, poi copia di Harvard)
+    6. SIMBAD (al massimo 20 secondi di attesa)
   Con un link di Wikipedia usa le coordinate della voce; se la voce non le
-  ha, quelle dell'oggetto di cui fa parte (es. Pilastri -> Nebulosa Aquila).
+  ha, cerca il titolo della voce con le altre fonti (es. Pillars of Creation).
   Il registro dice quale fonte ha trovato l'oggetto e con quali coordinate.
   La cartella dei file prende il nome scritto (dal link: il titolo della voce).
+
+Lista "Da cercare" (condivisa con Atlante Celeste)
+  Gli oggetti messi da parte in Atlante Celeste compaiono nella tendina
+  "⭐ Da cercare": scegline uno e nome e coordinate vengono compilati, poi Cerca.
+  "Rimuovi dalla lista" lo toglie. La lista è nel file ~/.lista_da_cercare_fits.json.
+  Il pulsante "Cerca i FITS ora" di Atlante Celeste apre questo programma e
+  avvia subito la ricerca dell'oggetto.
 
 Livello delle immagini
   Di base vengono cercate solo immagini di LIVELLO 3 (combinate e già

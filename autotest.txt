@@ -27,6 +27,7 @@ AUTOTEST Ricerca archivi FITS
 [ok] risposta di NED
 [ok] coordinate dal testo di Wikipedia
 [ok] coordinate da Wikidata
+[ok] lista 'da cercare' condivisa con Atlante Celeste
 [ok] moduli: astropy 8.0.2, pyvo 1.9.1, astroquery 0.4.11
 [ok] finestra Tk
 AUTOTEST SUPERATO
