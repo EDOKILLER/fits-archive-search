@@ -1,0 +1,19 @@
+AUTOTEST Ricerca archivi FITS
+[ok] coordinate Wikipedia -> 14.77121 -72.17590
+[ok] coordinate con RA/Dec
+[ok] coordinate con i due punti
+[ok] coordinate decimali
+[ok] nomi delle cartelle
+[ok] impronta poligono
+[ok] impronta cerchio
+[ok] impronta rettangolo
+[ok] impronta assente
+[ok] filtro sul livello
+[ok] riquadro per Chandra (RA = 0)
+[ok] nomi dei telescopi
+[ok] script .sh
+[ok] script .bat
+[ok] tabella CSV
+[ok] moduli: astropy 8.0.2, pyvo 1.9.1, astroquery 0.4.11
+[ok] finestra Tk
+AUTOTEST SUPERATO

@@ -1,0 +1,44 @@
+Traceback (most recent call last):
+  File "ricerca_archivi.py", line 1618, in diagnostica
+    ris = completa_verifica(FUNZIONI_ARCHIVI[chiave](ra, dec, 1 / 60, [2, 3], print), ra, dec)
+                            ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "ricerca_archivi.py", line 581, in cerca_chandra
+    scala = _val(r, "imgscale")
+  File "ricerca_archivi.py", line 399, in _val
+    return v.item() if hasattr(v, "item") and not isinstance(v, str) else v
+           ~~~~~~^^
+ValueError: can only convert an array of size 1 to a Python scalar
+DIAGNOSTICA Ricerca archivi FITS - 2026-10-29 16:28
+[ERRORE] Sesame: Nome 'NGC 346' non risolto. Controlla la connessione o incolla le coordinate da Wikipedia.
+Sesame: All Sesame queries failed. Unable to retrieve coordinates. See errors per URL below: 
+SIMBAD: Unable to access the capabilities endpoint at:
+MAST: interrogazione (livelli [2, 3])...
+MAST: 290 osservazioni pubbliche con immagini
+MAST: lettura delle dimensioni dei file (6 blocchi in parallelo)...
+[ok] MAST: JWST, HST, GALEX, Swift, Pan-STARRS: 290 file (livelli 2+3), 139 contengono l'oggetto, per livello {'3': 283, '2': 7} (52 s)
+       JWST | MIRI/IMAGE | F560W | 28.6 MB | contiene=False | jw01227-o021_t022_miri_f560w_i2d.fits
+       https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f560w_i2d.fits
+       JWST | MIRI/IMAGE | F1280W | 28.6 MB | contiene=False | jw01227-o021_t022_miri_f1280w_i2d.fits
+       https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f1280w_i2d.fits
+       JWST | MIRI/IMAGE | F770W | 28.5 MB | contiene=False | jw01227-o021_t022_miri_f770w_i2d.fits
+       https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f770w_i2d.fits
+Euclid: interrogazione...
+[ok] Euclid (IRSA, Q1): 0 file (livelli 2+3), 0 contengono l'oggetto, per livello {} (4 s)
+IRSA: interrogazione...
+[ok] IRSA: Spitzer, WISE, 2MASS, Herschel...: 695 file (livelli 2+3), 608 contengono l'oggetto, per livello {'2': 576, '3': 119} (16 s)
+       SPHEREX_QR2 | SPHEREx | SPHEREx-D6 | ~70.0 MB | contiene=True | level2_2025W40_1A_0545_1D6_spx_l2b-v20-2025-277.fits
+       https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2025W40_1A/l2b-v20-2025-277/6/level2_2025W40_1A_0545_1D6_spx_l2b-v20-2025-277.fits
+       SPHEREX_QR2 | SPHEREx | SPHEREx-D3 | ~70.0 MB | contiene=True | level2_2025W40_1A_0545_1D3_spx_l2b-v20-2025-277.fits
+       https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2025W40_1A/l2b-v20-2025-277/3/level2_2025W40_1A_0545_1D3_spx_l2b-v20-2025-277.fits
+       SPHEREX_QR2 | SPHEREx | SPHEREx-D1 | ~70.0 MB | contiene=True | level2_2026W15_2A_0634_3D1_spx_l2b-v24-2026-105.fits
+       https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2026W15_2A/l2b-v24-2026-105/1/level2_2026W15_2A_0634_3D1_spx_l2b-v24-2026-105.fits
+Chandra: interrogazione...
+[ERRORE] Chandra (raggi X): ValueError: can only convert an array of size 1 to a Python scalar
+ESO: interrogazione...
+[ok] ESO, telescopi a terra (VLT, VISTA, VST): 367 file (livelli 2+3), 320 contengono l'oggetto, per livello {'2': 337, '3': 30} (3 s)
+       VISTA | VIRCAM | Ks | ~80.0 MB | contiene=False | ADP.2019-08-01T08_09_28.669.fits
+       https://dataportal.eso.org/dataportal_new/file/ADP.2019-08-01T08%3A09%3A28.669
+       VISTA | VIRCAM | Ks | ~86.6 MB | contiene=True | ADP.2025-12-09T09_08_02.100.fits
+       https://dataportal.eso.org/dataportal_new/file/ADP.2025-12-09T09%3A08%3A02.100
+       VISTA | VIRCAM | J | ~215.9 MB | contiene=True | ADP.2025-12-09T09_08_05.331.fits
+       https://dataportal.eso.org/dataportal_new/file/ADP.2025-12-09T09%3A08%3A05.331

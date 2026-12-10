@@ -1,0 +1,66 @@
+RICERCA ARCHIVI FITS - cerca e scarica immagini dei telescopi
+=============================================================
+
+Contenuto di questa cartella
+----------------------------
+  ricerca_archivi.py           il programma (finestra per Ubuntu e Windows 11)
+  crea_eseguibile_ubuntu.sh    crea l'eseguibile per Ubuntu
+  crea_eseguibile_windows.bat  crea RicercaArchiviFITS.exe per Windows 11
+
+Creare l'eseguibile (una volta per sistema operativo)
+----------------------------------------------------
+UBUNTU, nel terminale:
+    cd ~/Claude/Astropy/programma_ricerca_archivi
+    bash crea_eseguibile_ubuntu.sh
+WINDOWS 11: installa Python da python.org ("Add python.exe to PATH"),
+    poi doppio clic su crea_eseguibile_windows.bat
+
+Alla fine lo script esegue:
+  - l'AUTOTEST (senza rete): deve dire "AUTOTEST SUPERATO";
+  - la DIAGNOSTICA: interroga davvero ogni archivio cercando NGC 346 e
+    scrive in diagnostica.txt cosa trova (utile se un archivio non risponde).
+
+Archivi interrogati
+-------------------
+  MAST (STScI)   JWST, HST, GALEX, Swift UVOT, Pan-STARRS, Spitzer
+  IRSA (Caltech) Euclid Q1 (mosaici MER); a scelta Spitzer, WISE, 2MASS, ...
+  Chandra (CXC)  immagini a campo intero in raggi X
+  ESO            prodotti ridotti dei telescopi a terra (VLT, VISTA, VST)
+Solo dati pubblici: nessun account necessario.
+
+Come si usa
+-----------
+1) "Cartella dati": dove salvare (es. ~/Scrivania/Astronomia). Si cambia con
+   "Scegli...". Le sottocartelle vengono create da sole:
+        <cartella dati>/<TELESCOPIO>/<OGGETTO>/file.fits
+   Se esiste già una cartella con lo stesso nome (anche con maiuscole diverse)
+   viene riusata.
+2) Scrivi il nome (NGC 346, IC 1234, M 42...) oppure incolla le coordinate,
+   per esempio da Wikipedia:  00h 59m 05.090s −72° 10′ 33.24″
+   Se scrivi sia nome sia coordinate: le coordinate servono per la ricerca,
+   il nome per la cartella.
+3) "Cerca". La colonna "Contiene" dice se l'impronta dell'immagine contiene
+   le coordinate dell'oggetto (sì / no / ? se l'archivio non la fornisce).
+   Di default i file che NON lo contengono sono nascosti.
+   Dopo il download diventa "sì ✓" se confermato dal WCS del file.
+4) Spunta i file (clic sulla riga o barra spaziatrice) e "Scarica selezionati".
+   Clic sul titolo di una colonna = ordina.
+
+Livello delle immagini
+  Di base vengono cercate solo immagini di LIVELLO 3 (combinate e già
+  ottimizzate, es. i2d di JWST, drz/drc di HST), per tutti gli archivi.
+  Con la casella "Includi anche il livello 2" si aggiungono le singole esposizioni.
+
+Salvataggi (solo quando lo chiedi tu)
+  "💾 Salva tabella CSV"   salva la tabella completa dove scegli
+                           (separatore ';', si apre con Excel / LibreOffice)
+  "Salva solo script"      crea in <cartella dati>/_ricerche_archivi/<OGGETTO>/
+                           scarica_<data>.sh (Ubuntu) e scarica_<data>.bat (Windows)
+  Casella "Crea lo script .sh/.bat a ogni download": se attiva, gli script
+  vengono creati automaticamente quando premi Scarica (di base è spenta).
+  Gli script si possono rilanciare quante volte serve: saltano i file già
+  completi e riprendono quelli interrotti. Anche "Scarica" nel programma
+  riprende i file parziali (estensione .part).
+
+Dimensione del testo: A− / A+ in alto a sinistra, oppure Ctrl + / Ctrl −.
+Se qualcosa non va, gli errori sono in ~/.ricerca_archivi_fits.log

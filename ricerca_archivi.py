@@ -1,0 +1,1668 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+RICERCA ARCHIVI FITS - cerca e scarica immagini di telescopi
+============================================================
+Programma con finestra (Ubuntu e Windows 11). Dato il nome di un oggetto
+(es. "NGC 346", "IC 1234") o le sue coordinate (anche copiate da Wikipedia):
+  1) interroga diversi archivi pubblici:
+       - MAST (STScI): JWST, HST, GALEX, Swift UVOT, Pan-STARRS, Spitzer
+       - IRSA (Caltech): Euclid Q1 e, a scelta, Spitzer / WISE / 2MASS ...
+       - Chandra Data Archive (CXC)
+       - ESO (telescopi a terra: VLT, VISTA, VST, ...)
+  2) mostra una tabella: oggetto, telescopio, tipo, strumento, filtro,
+     dimensione, se l'immagine contiene davvero l'oggetto (confrontando le
+     coordinate con l'impronta dell'immagine) e la distanza dal centro;
+  3) scarichi i file spuntati: vengono salvati in
+         <cartella dati>/<TELESCOPIO>/<OGGETTO>/
+     (le sottocartelle vengono create se mancano) e, dopo il download,
+     il programma verifica con il WCS del file che l'oggetto sia nel campo;
+  4) solo se lo chiedi (pulsanti / opzione), salva:
+         la tabella completa in CSV, nel percorso che scegli;
+         gli script scarica_<data>.sh (Ubuntu) e .bat (Windows) in
+         <cartella dati>/_ricerche_archivi/<OGGETTO>/, rieseguibili:
+         riprendono i file interrotti e saltano quelli già completi.
+
+Opzioni da riga di comando:
+  --autotest     prove senza rete (parser, impronte, script), poi esce
+  --diagnostica  interroga ogni archivio per NGC 346 e scrive cosa trova
+"""
+
+import csv
+import json
+import math
+import os
+import queue
+import re
+import shutil
+import sys
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import tkinter as tk
+import tkinter.font as tkfont
+from tkinter import ttk, filedialog, messagebox
+
+import numpy as np
+
+# =============================================================================
+# CONFIGURAZIONE
+# =============================================================================
+NOME_PROGRAMMA = "Ricerca archivi FITS"
+FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
+CARTELLA_RICERCHE = "_ricerche_archivi"
+
+RAGGIO_PREDEFINITO_ARCMIN = 1.0      # raggio del cono di ricerca
+MAX_RISULTATI_ARCHIVIO = 2000        # righe massime chieste a ogni archivio
+TIMEOUT_RETE = 120                   # secondi
+
+ZOOM_PREDEFINITO = 1.0 if sys.platform == "win32" else 1.4
+ZOOM_MIN, ZOOM_MAX, ZOOM_PASSO = 0.8, 2.6, 0.1
+
+# Servizi
+URL_MAST_DOWNLOAD = "https://mast.stsci.edu/api/v0.1/Download/file?uri="
+URL_IRSA_SIA = "https://irsa.ipac.caltech.edu/SIA"
+URL_CXC_TAP = "https://cda.cfa.harvard.edu/cxctap"
+URL_ESO_TAP = "https://archive.eso.org/tap_obs"
+URL_ESO_FILE = "https://dataportal.eso.org/dataportal_new/file/"
+COLLEZIONE_EUCLID = "euclid_DpdMerBksMosaic"
+
+# Collezioni MAST considerate (immagini); le altre (TESS, Kepler, ...) sono serie temporali
+COLLEZIONI_MAST = {"JWST", "HST", "HLA", "GALEX", "SWIFT", "PS1", "SPITZER_SHA"}
+
+ARCHIVI = [  # chiave, etichetta nella finestra, attivo di default
+    ("mast", "MAST: JWST, HST, GALEX, Swift, Pan-STARRS", True),
+    ("euclid", "Euclid (IRSA, Q1)", True),
+    ("irsa", "IRSA: Spitzer, WISE, 2MASS, Herschel...", False),
+    ("chandra", "Chandra (raggi X)", True),
+    ("eso", "ESO, telescopi a terra (VLT, VISTA, VST)", True),
+]
+
+COLONNE_TABELLA = [  # chiave, titolo, larghezza (caratteri), allineamento
+    ("sel", "✔", 3, "center"),
+    ("telescopio", "Telescopio", 11, "w"),
+    ("tipo", "Tipo", 8, "w"),
+    ("strumento", "Strumento", 11, "w"),
+    ("filtro", "Filtro", 14, "w"),
+    ("dimensione", "Dimensione", 10, "e"),
+    ("contiene", "Contiene", 9, "center"),
+    ("distanza", "Dist. (')", 8, "e"),
+    ("data", "Data oss.", 10, "center"),
+    ("livello", "Livello", 7, "center"),
+    ("nome_file", "File", 38, "w"),
+    ("archivio", "Archivio", 8, "w"),
+]
+
+COLONNE_CSV = ["oggetto", "ra_oggetto_deg", "dec_oggetto_deg", "archivio", "telescopio",
+               "tipo", "strumento", "filtro", "livello", "dimensione_MB", "dimensione_esatta",
+               "contiene_oggetto", "distanza_arcmin", "data_osservazione", "esposizione_s",
+               "id_osservazione", "target_archivio", "nome_file", "cartella_destinazione",
+               "url", "verificato_wcs"]
+
+
+# =============================================================================
+# NOMI E COORDINATE (funzioni pure, senza rete)
+# =============================================================================
+def nome_cartella_oggetto(nome):
+    """'ngc 346' -> 'NGC_346', 'IC1234' -> 'IC_1234', 'Cartwheel Galaxy' -> 'Cartwheel_Galaxy'."""
+    nome = nome.strip()
+    m = re.match(r"^([A-Za-z]+)[\s_\-]*(\d[\w.+\-]*)$", nome)
+    if m:
+        return f"{m.group(1).upper()}_{m.group(2).upper()}"
+    pulito = re.sub(r"[^\w.+\-]+", "_", nome, flags=re.UNICODE).strip("_")
+    return pulito or "OGGETTO"
+
+
+def cartella_esistente(genitore, nome):
+    """Se in 'genitore' esiste già una cartella con lo stesso nome a meno di
+    maiuscole/minuscole (es. 'NGC_346' e 'ngc_346'), usa quella."""
+    genitore = Path(genitore)
+    if genitore.is_dir():
+        for p in genitore.iterdir():
+            if p.is_dir() and p.name.lower() == nome.lower():
+                return p
+    return genitore / nome
+
+
+def _normalizza_testo_coordinate(testo):
+    t = testo.strip()
+    for a, b in (("−", "-"), ("–", "-"), ("—", "-"), ("‐", "-"), ("+", "+"),
+                 ("′", "'"), ("’", "'"), ("‘", "'"), ("´", "'"), ("ʹ", "'"),
+                 ("″", '"'), ("”", '"'), ("“", '"'), ("ʺ", '"'), ("''", '"'),
+                 ("°", "d"), ("º", "d"), (",", " "), (";", " ")):
+        t = t.replace(a, b)
+    # toglie parole come RA, Dec, AR, Declinazione, Right ascension...
+    t = re.sub(r"[A-Za-zÀ-ÿ]{2,}", " ", t)
+    t = t.replace("'", "m").replace('"', "s")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _sessagesimale(gradi, minuti, secondi, segno_neg):
+    v = abs(float(gradi)) + float(minuti or 0) / 60 + float(secondi or 0) / 3600
+    return -v if segno_neg else v
+
+
+def leggi_coordinate(testo):
+    """Converte un testo in (ra_deg, dec_deg). Formati accettati, ad esempio:
+       '00h 59m 05.090s −72° 10′ 33.24″'   (Wikipedia)
+       '00:59:05.09 -72:10:33.2'           (ore per RA, gradi per Dec)
+       '14.7712 -72.1759'                   (gradi decimali)
+    Solleva ValueError se il testo non è interpretabile."""
+    t = _normalizza_testo_coordinate(testo)
+    if not t:
+        raise ValueError("coordinate vuote")
+    num = r"(\d+(?:\.\d*)?)"
+    # 1) forma con unità: 00h59m05s -72d10m33s
+    # i secondi dell'AR possono non avere la "s", ma non devono essere i gradi della Dec ("... 10d")
+    sec_ra = r"(?:" + num + r"(?![\d.]*\s*d)\s*s?)?"
+    m_ra = re.search(r"([+-]?)\s*" + num + r"\s*h\s*(?:" + num + r"\s*m)?\s*" + sec_ra, t)
+    if m_ra:
+        resto = t[m_ra.end():]
+        m_dec = re.search(r"([+-]?)\s*" + num + r"\s*d\s*(?:" + num + r"\s*m)?\s*(?:" + num + r"\s*s?)?", resto)
+        if not m_dec:
+            raise ValueError("trovata l'ascensione retta ma non la declinazione")
+        ra = _sessagesimale(m_ra.group(2), m_ra.group(3), m_ra.group(4), m_ra.group(1) == "-") * 15
+        dec = _sessagesimale(m_dec.group(2), m_dec.group(3), m_dec.group(4), m_dec.group(1) == "-")
+        return _controlla(ra, dec)
+    # 2) forma con i due punti: hh:mm:ss ±dd:mm:ss
+    parti = t.split()
+    if len(parti) == 2 and ":" in parti[0]:
+        a = parti[0].split(":")
+        d = parti[1].lstrip("+-").split(":")
+        ra = _sessagesimale(a[0], a[1] if len(a) > 1 else 0, a[2] if len(a) > 2 else 0, False) * 15
+        dec = _sessagesimale(d[0], d[1] if len(d) > 1 else 0, d[2] if len(d) > 2 else 0,
+                             parti[1].startswith("-"))
+        return _controlla(ra, dec)
+    # 3) sei numeri: hh mm ss dd mm ss
+    numeri = re.findall(r"[+-]?\d+(?:\.\d*)?", t)
+    if len(numeri) == 6:
+        ra = _sessagesimale(numeri[0], numeri[1], numeri[2], False) * 15
+        dec = _sessagesimale(numeri[3], numeri[4], numeri[5], numeri[3].startswith("-"))
+        return _controlla(ra, dec)
+    # 4) due numeri decimali in gradi
+    if len(numeri) == 2:
+        return _controlla(float(numeri[0]), float(numeri[1]))
+    raise ValueError(f"formato non riconosciuto: '{testo}'")
+
+
+def _controlla(ra, dec):
+    if not (0 <= ra < 360) or not (-90 <= dec <= 90):
+        raise ValueError(f"coordinate fuori intervallo (RA={ra:.4f}, Dec={dec:.4f})")
+    return ra, dec
+
+
+def formatta_coordinate(ra, dec):
+    h = ra / 15
+    hh, mm = int(h), int((h % 1) * 60)
+    ss = ((h * 60) % 1) * 60
+    s = "-" if dec < 0 else "+"
+    d = abs(dec)
+    dd, dm = int(d), int((d % 1) * 60)
+    ds = ((d * 60) % 1) * 60
+    return f"{hh:02d}h{mm:02d}m{ss:05.2f}s {s}{dd:02d}°{dm:02d}′{ds:04.1f}″  ({ra:.5f}°, {dec:+.5f}°)"
+
+
+# =============================================================================
+# IMPRONTA DELLE IMMAGINI (s_region) - funzioni pure
+# =============================================================================
+_PAROLE_FORME = {"POLYGON", "CIRCLE", "BOX", "POSITION"}
+
+
+def leggi_s_region(testo):
+    """Interpreta una regione STC-S (es. 'POLYGON ICRS 10 20 11 20 11 21',
+    'CIRCLE ICRS 10 20 0.1', 'BOX ICRS 10 20 0.2 0.1', anche più forme di
+    seguito o con 'UNION'). Restituisce una lista di (tipo, [numeri])."""
+    if testo is None:
+        return []
+    testo = str(testo).strip()
+    if not testo or testo.lower() in ("none", "nan", "--"):
+        return []
+    if testo.startswith("{") or testo.startswith("<"):        # formato pgsphere: non gestito
+        return []
+    testo = re.sub(r"[(),']", " ", testo)
+    forme, corrente = [], None
+    for tok in testo.split():
+        su = tok.upper()
+        if su in _PAROLE_FORME:
+            corrente = (su, [])
+            forme.append(corrente)
+            continue
+        try:
+            v = float(tok)
+        except ValueError:
+            continue                                  # ICRS, FK5, J2000, UNION, ...
+        if corrente is not None:
+            corrente[1].append(v)
+    return [(t, n) for t, n in forme if n]
+
+
+def _proietta(ra, dec, ra0, dec0):
+    """Proiezione gnomonica (gradi) attorno a (ra0, dec0)."""
+    a, d, a0, d0 = map(math.radians, (ra, dec, ra0, dec0))
+    cosc = math.sin(d0) * math.sin(d) + math.cos(d0) * math.cos(d) * math.cos(a - a0)
+    if cosc <= 0:
+        return None
+    x = math.cos(d) * math.sin(a - a0) / cosc
+    y = (math.cos(d0) * math.sin(d) - math.sin(d0) * math.cos(d) * math.cos(a - a0)) / cosc
+    return math.degrees(x), math.degrees(y)
+
+
+def separazione_deg(ra1, dec1, ra2, dec2):
+    a1, d1, a2, d2 = map(math.radians, (ra1, dec1, ra2, dec2))
+    s = (math.sin((d2 - d1) / 2) ** 2
+         + math.cos(d1) * math.cos(d2) * math.sin((a2 - a1) / 2) ** 2)
+    return math.degrees(2 * math.asin(min(1.0, math.sqrt(s))))
+
+
+def _punto_in_poligono(vertici):
+    """Il punto (0, 0) è dentro il poligono? (ray casting)"""
+    dentro = False
+    n = len(vertici)
+    for i in range(n):
+        x1, y1 = vertici[i]
+        x2, y2 = vertici[(i + 1) % n]
+        if (y1 > 0) != (y2 > 0):
+            xc = x1 + (0 - y1) * (x2 - x1) / (y2 - y1)
+            if xc > 0:
+                dentro = not dentro
+    return dentro
+
+
+def contiene_punto(forme, ra, dec):
+    """True/False se l'impronta contiene il punto, None se non è determinabile."""
+    if not forme:
+        return None
+    determinato = False
+    for tipo, n in forme:
+        if tipo == "CIRCLE" and len(n) >= 3:
+            determinato = True
+            if separazione_deg(ra, dec, n[0], n[1]) <= n[2]:
+                return True
+        elif tipo == "BOX" and len(n) >= 4:
+            p = _proietta(ra, dec, n[0], n[1])
+            determinato = True
+            if p and abs(p[0]) <= n[2] / 2 and abs(p[1]) <= n[3] / 2:
+                return True
+        elif tipo == "POLYGON" and len(n) >= 6:
+            vertici = []
+            for i in range(0, len(n) - 1, 2):
+                p = _proietta(n[i], n[i + 1], ra, dec)
+                if p is None:
+                    vertici = []
+                    break
+                vertici.append(p)
+            if len(vertici) >= 3:
+                determinato = True
+                if _punto_in_poligono(vertici):
+                    return True
+    return False if determinato else None
+
+
+# =============================================================================
+# TELESCOPI E CARTELLE
+# =============================================================================
+def telescopio_da(archivio, collezione="", facility="", strumento=""):
+    """Restituisce (nome telescopio, cartella, tipo 'Spaziale'/'Terra')."""
+    c, f, s = (str(collezione or "").upper(), str(facility or "").upper(), str(strumento or "").upper())
+    tutto = " ".join((c, f, s))
+    if archivio == "chandra":
+        return "Chandra", "CHANDRA", "Spaziale"
+    if archivio == "eso":
+        for chiave, nome in (("VISTA", "VISTA"), ("VST", "VST"), ("VLT", "VLT"), ("NTT", "NTT"),
+                             ("APEX", "APEX"), ("2.2", "MPG_2.2m"), ("3.6", "ESO_3.6m"),
+                             ("ALMA", "ALMA")):
+            if chiave in f:
+                return nome, nome, "Terra"
+        nome = re.sub(r"[^\w]+", "_", f or "ESO").strip("_") or "ESO"
+        return nome, nome, "Terra"
+    regole = [  # parola chiave -> (nome, cartella, tipo)
+        ("JWST", ("JWST", "JWST", "Spaziale")),
+        ("HLA", ("HST", "HST", "Spaziale")),
+        ("HST", ("HST", "HST", "Spaziale")),
+        ("GALEX", ("GALEX", "GALEX", "Spaziale")),
+        ("SWIFT", ("Swift", "SWIFT", "Spaziale")),
+        ("PS1", ("Pan-STARRS", "PANSTARRS", "Terra")),
+        ("GPC", ("Pan-STARRS", "PANSTARRS", "Terra")),
+        ("SPITZER", ("Spitzer", "SPITZER", "Spaziale")),
+        ("WISE", ("WISE", "WISE", "Spaziale")),
+        ("2MASS", ("2MASS", "2MASS", "Terra")),
+        ("HERSCHEL", ("Herschel", "HERSCHEL", "Spaziale")),
+        ("DECAM", ("Blanco DECam", "BLANCO_DECAM", "Terra")),
+        ("HSC", ("Subaru HSC", "SUBARU_HSC", "Terra")),
+        ("MEGACAM", ("CFHT MegaCam", "CFHT_MEGACAM", "Terra")),
+        ("EUCLID", ("Euclid", "EUCLID", "Spaziale")),
+        ("VIS", ("Euclid", "EUCLID", "Spaziale")),
+        ("NISP", ("Euclid", "EUCLID", "Spaziale")),
+    ]
+    for chiave, valore in regole:
+        if chiave in tutto:
+            return valore
+    nome = re.sub(r"[^\w]+", "_", c or f or archivio.upper()).strip("_")
+    return nome, nome.upper(), "Spaziale" if archivio in ("mast", "euclid", "irsa") else "?"
+
+
+def formatta_dimensione(n_byte, esatta=True):
+    if n_byte is None:
+        return "?"
+    prefisso = "" if esatta else "~"
+    for unita, f in (("GB", 1024**3), ("MB", 1024**2), ("kB", 1024)):
+        if n_byte >= f:
+            return f"{prefisso}{n_byte / f:.1f} {unita}" if unita != "kB" else f"{prefisso}{n_byte / f:.0f} kB"
+    return f"{prefisso}{n_byte} B"
+
+
+def mjd_in_data(mjd):
+    try:
+        mjd = float(mjd)
+        if not math.isfinite(mjd):
+            return ""
+        return (datetime(1858, 11, 17) + timedelta(days=mjd)).strftime("%Y-%m-%d")
+    except (TypeError, ValueError, OverflowError):
+        return ""
+
+
+def nome_file_sicuro(nome):
+    nome = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", str(nome)).strip(" .")
+    return nome or "file.fits"
+
+
+# =============================================================================
+# ACCESSO AGLI ARCHIVI (rete)
+# =============================================================================
+def _val(riga, *nomi, predefinito=None):
+    """Valore di una colonna (prova più nomi), None se manca o è mascherato."""
+    for nome in nomi:
+        try:
+            if nome not in riga.colnames:
+                continue
+        except AttributeError:
+            pass
+        try:
+            v = riga[nome]
+        except (KeyError, IndexError, ValueError):
+            continue
+        if v is None or (hasattr(np, "ma") and v is np.ma.masked):
+            continue
+        if isinstance(v, bytes):
+            v = v.decode("utf-8", "replace")
+        if isinstance(v, (float, np.floating)) and not math.isfinite(float(v)):
+            continue
+        if isinstance(v, str) and v.strip() in ("", "--", "nan", "None"):
+            continue
+        return v.item() if hasattr(v, "item") and not isinstance(v, str) else v
+    return predefinito
+
+
+def _risultato(**k):
+    base = dict(archivio="", telescopio="", cartella_telescopio="", tipo="", strumento="",
+                filtro="", livello="", dimensione=None, dimensione_esatta=True, s_region=None,
+                ra_centro=None, dec_centro=None, data="", esposizione=None, id_oss="",
+                target="", nome_file="", url="", contiene=None, distanza=None,
+                verificato_wcs="", selezionato=False)
+    base.update(k)
+    return base
+
+
+def cerca_mast(ra, dec, raggio_deg, livelli, log):
+    from astropy.coordinates import SkyCoord
+    import astropy.units as u
+    from astroquery.mast import Observations
+    coord = SkyCoord(ra * u.deg, dec * u.deg)
+    log(f"MAST: interrogazione (livelli {livelli})...")
+    obs = Observations.query_criteria(coordinates=coord, radius=f"{raggio_deg} deg",
+                                      dataproduct_type="image", calib_level=livelli,
+                                      intentType="science")
+    if len(obs) == 0:
+        return []
+    tieni = [str(_val(r, "obs_collection", predefinito="")).upper() in COLLEZIONI_MAST
+             and str(_val(r, "dataRights", predefinito="PUBLIC")).upper() == "PUBLIC"
+             and _val(r, "dataURL") for r in obs]
+    obs = obs[np.array(tieni, dtype=bool)]
+    log(f"MAST: {len(obs)} osservazioni pubbliche con immagini")
+    if len(obs) > MAX_RISULTATI_ARCHIVIO:
+        obs = obs[:MAX_RISULTATI_ARCHIVIO]
+    # dimensione dei file: dalla lista dei prodotti, a blocchi
+    dimensioni = {}
+    ids = [str(x) for x in obs["obsid"]]
+    blocchi = [ids[i:i + 50] for i in range(0, len(ids), 50)]
+    log(f"MAST: lettura delle dimensioni dei file ({len(blocchi)} blocchi in parallelo)...")
+
+    def leggi_blocco(blocco):
+        out = {}
+        for p in Observations.get_product_list(blocco):
+            uri, size = _val(p, "dataURI"), _val(p, "size")
+            if uri and size is not None:
+                out[str(uri)] = int(size)
+        return out
+
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for fut in as_completed([ex.submit(leggi_blocco, b) for b in blocchi]):
+            try:
+                dimensioni.update(fut.result())
+            except Exception as e:
+                log(f"MAST: dimensioni non disponibili per un blocco ({e})")
+    risultati = []
+    for r in obs:
+        uri = str(_val(r, "dataURL"))
+        tel, cart, tipo = telescopio_da("mast", _val(r, "obs_collection"), "", _val(r, "instrument_name"))
+        risultati.append(_risultato(
+            archivio="MAST", telescopio=tel, cartella_telescopio=cart, tipo=tipo,
+            strumento=str(_val(r, "instrument_name", predefinito="")),
+            filtro=str(_val(r, "filters", predefinito="")),
+            livello=str(_val(r, "calib_level", predefinito="")),
+            dimensione=dimensioni.get(uri), s_region=_val(r, "s_region"),
+            ra_centro=_val(r, "s_ra"), dec_centro=_val(r, "s_dec"),
+            data=mjd_in_data(_val(r, "t_min")), esposizione=_val(r, "t_exptime"),
+            id_oss=str(_val(r, "obs_id", predefinito="")),
+            target=str(_val(r, "target_name", predefinito="")),
+            nome_file=nome_file_sicuro(uri.split("/")[-1]),
+            url=URL_MAST_DOWNLOAD + urllib.parse.quote(uri, safe=":/")))
+    return risultati
+
+
+def _sia_irsa(ra, dec, raggio_deg, collezione, log, etichetta):
+    import astropy.units as u
+    import pyvo
+    svc = pyvo.dal.SIA2Service(URL_IRSA_SIA)
+    argomenti = dict(pos=(ra * u.deg, dec * u.deg, raggio_deg * u.deg), maxrec=MAX_RISULTATI_ARCHIVIO)
+    if collezione:
+        argomenti["collection"] = collezione
+    log(f"{etichetta}: interrogazione...")
+    tab = svc.search(**argomenti).to_table()
+    return tab
+
+
+def livello_ammesso(valore, livelli):
+    """Livello di calibrazione richiesto? (3 = immagini combinate e ottimizzate,
+    2 = singole esposizioni calibrate). Se l'archivio non lo indica si tiene."""
+    try:
+        return int(float(valore)) in livelli
+    except (TypeError, ValueError):
+        return True
+
+
+def _da_obscore(tab, archivio_chiave, archivio_nome, livelli, filtro_righe=None):
+    risultati = []
+    for r in tab:
+        if filtro_righe and not filtro_righe(r):
+            continue
+        if not livello_ammesso(_val(r, "calib_level"), livelli):
+            continue
+        tipo_prod = str(_val(r, "dataproduct_type", predefinito="image")).lower()
+        formato = str(_val(r, "access_format", predefinito="fits")).lower()
+        if tipo_prod not in ("image", "cube") or ("fits" not in formato and "image" not in formato):
+            continue
+        url = _val(r, "access_url")
+        if not url:
+            continue
+        url = str(url)
+        stima = _val(r, "access_estsize")
+        tel, cart, tipo = telescopio_da(archivio_chiave, _val(r, "obs_collection"),
+                                        _val(r, "facility_name"), _val(r, "instrument_name"))
+        nome = urllib.parse.urlparse(url).path.split("/")[-1] or f"{_val(r, 'obs_id', predefinito='file')}.fits"
+        risultati.append(_risultato(
+            archivio=archivio_nome, telescopio=tel, cartella_telescopio=cart, tipo=tipo,
+            strumento=str(_val(r, "instrument_name", predefinito="")),
+            filtro=str(_val(r, "energy_bandpassname", "filter", "band_name", predefinito="")),
+            livello=str(_val(r, "calib_level", predefinito="")),
+            dimensione=int(float(stima) * 1024) if stima is not None else None,
+            dimensione_esatta=False, s_region=_val(r, "s_region"),
+            ra_centro=_val(r, "s_ra"), dec_centro=_val(r, "s_dec"),
+            data=mjd_in_data(_val(r, "t_min")), esposizione=_val(r, "t_exptime"),
+            id_oss=str(_val(r, "obs_id", predefinito="")),
+            target=str(_val(r, "target_name", predefinito="")),
+            nome_file=nome_file_sicuro(nome), url=url))
+    return risultati
+
+
+def cerca_euclid(ra, dec, raggio_deg, livelli, log):
+    tab = _sia_irsa(ra, dec, raggio_deg, COLLEZIONE_EUCLID, log, "Euclid")
+    return _da_obscore(tab, "euclid", "IRSA", livelli)
+
+
+def cerca_irsa(ra, dec, raggio_deg, livelli, log):
+    tab = _sia_irsa(ra, dec, raggio_deg, None, log, "IRSA")
+    # Euclid è già cercato a parte
+    return _da_obscore(tab, "irsa", "IRSA", livelli,
+                       lambda r: not str(_val(r, "obs_collection", predefinito="")).lower().startswith("euclid"))
+
+
+def _tap(url, adql, maxrec=MAX_RISULTATI_ARCHIVIO):
+    import pyvo
+    return pyvo.dal.TAPService(url).run_sync(adql, maxrec=maxrec).to_table()
+
+
+def condizione_riquadro(ra, dec, r, col_ra="ra", col_dec="dec"):
+    """Condizione SQL per un riquadro attorno a (ra, dec) di semilato r gradi,
+    gestendo il passaggio per RA = 0/360 e la vicinanza ai poli."""
+    d1, d2 = max(dec - r, -90.0), min(dec + r, 90.0)
+    cond = f"{col_dec} BETWEEN {d1:.6f} AND {d2:.6f}"
+    if d1 <= -89.9 or d2 >= 89.9:
+        return cond
+    dra = r / max(math.cos(math.radians(max(abs(d1), abs(d2)))), 1e-3)
+    if dra >= 180:
+        return cond
+    a1, a2 = ra - dra, ra + dra
+    if a1 < 0:
+        return cond + f" AND ({col_ra} >= {a1 + 360:.6f} OR {col_ra} <= {a2:.6f})"
+    if a2 >= 360:
+        return cond + f" AND ({col_ra} >= {a1:.6f} OR {col_ra} <= {a2 - 360:.6f})"
+    return cond + f" AND {col_ra} BETWEEN {a1:.6f} AND {a2:.6f}"
+
+
+def cerca_chandra(ra, dec, raggio_deg, livelli, log):
+    """Immagini a campo intero del Chandra Data Archive (tabella cxc.image).
+    Il centro dell'immagine può distare fino a ~0.3° dall'oggetto: l'impronta
+    si ricava da dimensioni e scala dell'immagine (le immagini sono orientate Nord in alto)."""
+    log("Chandra: interrogazione...")
+    r_ricerca = raggio_deg + 0.35
+    # il servizio CXC non supporta CIRCLE/CONTAINS: si chiede un riquadro in ra/dec
+    # e poi si tengono solo le immagini con il centro entro r_ricerca
+    tab = _tap(URL_CXC_TAP, "SELECT * FROM cxc.image WHERE " + condizione_riquadro(ra, dec, r_ricerca))
+    risultati = []
+    for r in tab:
+        url = _val(r, "accref")
+        if not url:
+            continue
+        try:
+            if separazione_deg(ra, dec, float(_val(r, "ra")), float(_val(r, "dec"))) > r_ricerca:
+                continue
+        except (TypeError, ValueError):
+            continue
+        url = str(url)
+        rc, dc = _val(r, "ra"), _val(r, "dec")
+        scala = _val(r, "imgscale")
+        assi = [int(x) for x in re.findall(r"\d+", str(_val(r, "naxis", predefinito="")))]
+        s_region = None
+        if rc is not None and dc is not None and scala and len(assi) >= 2:
+            s_region = f"BOX ICRS {rc} {dc} {assi[0] * abs(float(scala))} {assi[1] * abs(float(scala))}"
+        q = urllib.parse.urlparse(url)
+        nome = urllib.parse.parse_qs(q.query).get("filename", [q.path.split("/")[-1]])[0]
+        if not nome or "." not in nome:
+            nome = f"chandra_{_val(r, 'obsid', predefinito='x')}_{_val(r, 'bandpass', predefinito='img')}.fits"
+        bl, bh = _val(r, "bandlo"), _val(r, "bandhi")
+        banda = str(_val(r, "bandpass", predefinito=""))
+        if bl is not None and bh is not None:
+            banda = f"{banda} {float(bl):g}-{float(bh):g} keV".strip()
+        esp = _val(r, "exptime")
+        dim = _val(r, "filesize")
+        risultati.append(_risultato(
+            archivio="CXC", telescopio="Chandra", cartella_telescopio="CHANDRA", tipo="Spaziale",
+            strumento=str(_val(r, "instrument", predefinito="")), filtro=banda, livello="3",
+            dimensione=int(dim) if dim is not None else None, s_region=s_region,
+            ra_centro=rc, dec_centro=dc, data=mjd_in_data(_val(r, "date_obs")),
+            esposizione=float(esp) * 1000 if esp is not None else None,
+            id_oss=str(_val(r, "obsid", predefinito="")),
+            target=str(_val(r, "name", predefinito="")),
+            nome_file=nome_file_sicuro(nome), url=url))
+    return risultati
+
+
+def cerca_eso(ra, dec, raggio_deg, livelli, log):
+    """Prodotti ridotti (immagini) dell'archivio ESO, solo quelli già pubblici."""
+    log("ESO: interrogazione...")
+    tab = _tap(URL_ESO_TAP, "SELECT * FROM ivoa.ObsCore WHERE dataproduct_type = 'image' AND "
+               f"INTERSECTS(s_region, CIRCLE('', {ra:.6f}, {dec:.6f}, {raggio_deg:.5f})) = 1")
+    oggi = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    risultati = []
+    for r in tab:
+        dp_id = _val(r, "dp_id")
+        if not dp_id:
+            continue
+        rilascio = str(_val(r, "obs_release_date", predefinito=""))[:10]
+        if rilascio and rilascio > oggi:
+            continue                                   # dati ancora riservati
+        if not livello_ammesso(_val(r, "calib_level"), livelli):
+            continue
+        tel, cart, tipo = telescopio_da("eso", _val(r, "obs_collection"),
+                                        _val(r, "facility_name"), _val(r, "instrument_name"))
+        stima = _val(r, "access_estsize")
+        risultati.append(_risultato(
+            archivio="ESO", telescopio=tel, cartella_telescopio=cart, tipo=tipo,
+            strumento=str(_val(r, "instrument_name", predefinito="")),
+            filtro=str(_val(r, "filter", "energy_bandpassname", predefinito="")),
+            livello=str(_val(r, "calib_level", predefinito="")),
+            dimensione=int(float(stima) * 1024) if stima is not None else None,
+            dimensione_esatta=False, s_region=_val(r, "s_region"),
+            ra_centro=_val(r, "s_ra"), dec_centro=_val(r, "s_dec"),
+            data=mjd_in_data(_val(r, "t_min")), esposizione=_val(r, "t_exptime"),
+            id_oss=str(dp_id), target=str(_val(r, "target_name", predefinito="")),
+            nome_file=nome_file_sicuro(f"{dp_id}.fits"),
+            url=URL_ESO_FILE + urllib.parse.quote(str(dp_id))))
+    return risultati
+
+
+FUNZIONI_ARCHIVI = {"mast": cerca_mast, "euclid": cerca_euclid, "irsa": cerca_irsa,
+                    "chandra": cerca_chandra, "eso": cerca_eso}
+
+
+def completa_verifica(risultati, ra, dec):
+    """Aggiunge 'contiene' (impronta) e 'distanza' (arcmin dal centro immagine)."""
+    for r in risultati:
+        forme = leggi_s_region(r["s_region"])
+        r["contiene"] = contiene_punto(forme, ra, dec)
+        try:
+            r["distanza"] = separazione_deg(ra, dec, float(r["ra_centro"]), float(r["dec_centro"])) * 60
+        except (TypeError, ValueError):
+            r["distanza"] = None
+    return risultati
+
+
+def risolvi_nome(nome):
+    """Coordinate dal nome: prima Sesame (CDS) con attesa fino a 30 s,
+    poi SIMBAD come riserva. Solleva ValueError se nessuno risponde."""
+    from astropy.coordinates import SkyCoord
+    import astropy.units as u
+    errori = []
+    try:
+        from astropy.utils.data import conf
+        with conf.set_temp("remote_timeout", 30):
+            c = SkyCoord.from_name(nome)
+        return float(c.icrs.ra.deg), float(c.icrs.dec.deg)
+    except Exception as e:
+        errori.append(f"Sesame: {str(e).splitlines()[0][:150]}")
+    try:
+        from astroquery.simbad import Simbad
+        Simbad.TIMEOUT = 30
+        t = Simbad.query_object(nome)
+        if t is not None and len(t):
+            nomi = {c.lower(): c for c in t.colnames}
+            if "ra" in nomi and t[nomi["ra"]].unit not in (None, "\"h:m:s\""):
+                try:
+                    return float(t[nomi["ra"]][0]), float(t[nomi["dec"]][0])
+                except (TypeError, ValueError):
+                    pass
+            c = SkyCoord(str(t[nomi["ra"]][0]), str(t[nomi["dec"]][0]), unit=(u.hourangle, u.deg))
+            return float(c.ra.deg), float(c.dec.deg)
+        errori.append("SIMBAD: oggetto non trovato")
+    except Exception as e:
+        errori.append(f"SIMBAD: {str(e).splitlines()[0][:150]}")
+    raise ValueError(f"Nome '{nome}' non risolto. Controlla la connessione o incolla le coordinate "
+                     f"da Wikipedia.\n" + "\n".join(errori))
+
+
+def verifica_wcs(percorso, ra, dec):
+    """Dopo il download: l'oggetto cade nel campo del file? (WCS dell'header)
+    Restituisce 'sì', 'no' oppure un breve motivo se non verificabile."""
+    try:
+        from astropy.io import fits
+        from astropy.wcs import WCS
+        from astropy.coordinates import SkyCoord
+        import astropy.units as u
+        import warnings
+        coord = SkyCoord(ra * u.deg, dec * u.deg)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with fits.open(percorso, memmap=True, lazy_load_hdus=True) as hdul:
+                for hdu in hdul:
+                    h = hdu.header
+                    if h.get("NAXIS", 0) < 2 or "CTYPE1" not in h:
+                        continue
+                    w = WCS(h, fobj=hdul, naxis=2)
+                    if not w.has_celestial:
+                        continue
+                    return "sì" if w.celestial.footprint_contains(coord) else "no"
+        return "WCS assente"
+    except Exception as e:
+        return f"non verificabile ({type(e).__name__})"
+
+
+# =============================================================================
+# DOWNLOAD
+# =============================================================================
+def destinazione(base, r, cartella_oggetto):
+    cart_tel = cartella_esistente(base, r["cartella_telescopio"] or "ALTRO")
+    cart_ogg = cartella_esistente(cart_tel, cartella_oggetto)
+    return cart_ogg / r["nome_file"]
+
+
+def scarica_file(url, dest, dimensione_attesa, ferma, progresso):
+    """Scarica con ripresa: i dati arrivano in '<file>.part', che viene
+    rinominato solo a download completato. Se il .part esiste già si
+    riprende dal punto in cui si era interrotto (header HTTP Range)."""
+    dest = Path(dest)
+    if dest.exists() and (not dimensione_attesa or dest.stat().st_size >= dimensione_attesa):
+        return "già presente"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    parziale = dest.with_name(dest.name + ".part")
+    gia = parziale.stat().st_size if parziale.exists() else 0
+    intestazioni = {"User-Agent": f"{NOME_PROGRAMMA}/1.0 (Python)"}
+    if gia:
+        intestazioni["Range"] = f"bytes={gia}-"
+    req = urllib.request.Request(url, headers=intestazioni)
+    try:
+        risposta = urllib.request.urlopen(req, timeout=TIMEOUT_RETE)
+    except urllib.error.HTTPError as e:
+        if e.code == 416 and gia:                     # il .part era già completo
+            os.replace(parziale, dest)
+            return "completato"
+        raise
+    with risposta:
+        if gia and risposta.status != 206:            # il server non supporta la ripresa
+            gia = 0
+        totale = risposta.headers.get("Content-Length")
+        totale = int(totale) + gia if totale and totale.isdigit() else dimensione_attesa
+        with open(parziale, "ab" if gia else "wb") as f:
+            ricevuti = gia
+            while True:
+                if ferma.is_set():
+                    return "interrotto"
+                blocco = risposta.read(1024 * 256)
+                if not blocco:
+                    break
+                f.write(blocco)
+                ricevuti += len(blocco)
+                progresso(ricevuti, totale)
+    os.replace(parziale, dest)
+    return "completato"
+
+
+def _sh_quote(s):
+    return "'" + str(s).replace("'", "'\"'\"'") + "'"
+
+
+def scrivi_script_download(cartella, base, righe, cartella_oggetto, nome_base):
+    """Scrive .sh (Linux/macOS) e .bat (Windows) rieseguibili con curl."""
+    cartella = Path(cartella)
+    cartella.mkdir(parents=True, exist_ok=True)
+    base = Path(base)
+    voci = []
+    for r in righe:
+        rel = destinazione(base, r, cartella_oggetto).relative_to(base)
+        voci.append((r["url"], rel, r["dimensione"] if r["dimensione_esatta"] else 0))
+
+    sh = cartella / f"{nome_base}.sh"
+    with open(sh, "w", encoding="utf-8", newline="\n") as f:
+        f.write("#!/usr/bin/env bash\n")
+        f.write(f"# Download generato da '{NOME_PROGRAMMA}' il {datetime.now():%Y-%m-%d %H:%M}\n")
+        f.write("# Si può rilanciare quante volte serve: salta i file completi e riprende\n")
+        f.write("# quelli interrotti (curl -C -). Uso:  bash " + sh.name + "\n\n")
+        f.write(f"BASE={_sh_quote(base.as_posix())}\n")
+        f.write('ERRORI="$(dirname "$0")/errori_download.txt"\n\n')
+        f.write("scarica() {\n"
+                "    local url=\"$1\" dest=\"$BASE/$2\" attesa=\"$3\"\n"
+                "    if [ -f \"$dest\" ]; then\n"
+                "        if [ \"$attesa\" -eq 0 ] || [ \"$(stat -c%s \"$dest\" 2>/dev/null || stat -f%z \"$dest\")\" -ge \"$attesa\" ]; then\n"
+                "            echo \"già presente: $2\"; return 0\n"
+                "        fi\n"
+                "    fi\n"
+                "    mkdir -p \"$(dirname \"$dest\")\"\n"
+                "    echo \"scarico: $2\"\n"
+                "    if curl -L --fail --retry 5 --retry-delay 10 -C - -o \"$dest.part\" \"$url\"; then\n"
+                "        mv -f \"$dest.part\" \"$dest\"\n"
+                "    else\n"
+                "        echo \"ERRORE: $2  <-  $url\" | tee -a \"$ERRORI\"\n"
+                "    fi\n"
+                "}\n\n")
+        for url, rel, attesa in voci:
+            f.write(f"scarica {_sh_quote(url)} {_sh_quote(rel.as_posix())} {int(attesa or 0)}\n")
+        f.write("\necho \"Fine. Eventuali errori sono in $ERRORI\"\n")
+    try:
+        sh.chmod(0o755)
+    except OSError:
+        pass
+
+    bat = cartella / f"{nome_base}.bat"
+    esc = lambda s: str(s).replace("%", "%%")            # per le righe "set"
+    esc_call = lambda s: str(s).replace("%", "%%%%")     # "call" espande due volte i %
+    with open(bat, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write("@echo off\nchcp 65001 >nul\nsetlocal\n")
+        f.write(f"REM Download generato da '{NOME_PROGRAMMA}' il {datetime.now():%Y-%m-%d %H:%M}\n")
+        f.write("REM Si puo' rilanciare: salta i file completi e riprende quelli interrotti.\n")
+        f.write(f'set "BASE={esc(base)}"\n')
+        f.write('set "ERRORI=%~dp0errori_download.txt"\n\n')
+        for url, rel, attesa in voci:
+            f.write(f'call :scarica "{esc_call(url)}" "{esc_call(str(rel).replace("/", chr(92)))}" {int(attesa or 0)}\n')
+        f.write("echo Fine. Eventuali errori sono in %ERRORI%\npause\ngoto :eof\n\n")
+        f.write(":scarica\n"
+                "set \"DEST=%BASE%\\%~2\"\n"
+                "if exist \"%DEST%\" (\n"
+                "    if \"%~3\"==\"0\" (echo gia' presente: %~2& goto :eof)\n"
+                "    for %%A in (\"%DEST%\") do if %%~zA GEQ %~3 (echo gia' presente: %~2& goto :eof)\n"
+                ")\n"
+                "for %%D in (\"%DEST%\") do if not exist \"%%~dpD\" mkdir \"%%~dpD\"\n"
+                "echo scarico: %~2\n"
+                "curl.exe -L --fail --retry 5 --retry-delay 10 -C - -o \"%DEST%.part\" \"%~1\"\n"
+                "if errorlevel 1 (echo ERRORE: %~2 ^<- \"%~1\">>\"%ERRORI%\"& goto :eof)\n"
+                "move /y \"%DEST%.part\" \"%DEST%\" >nul\n"
+                "goto :eof\n")
+    return sh, bat
+
+
+def scrivi_csv(percorso, risultati, nome_oggetto, ra, dec, base, cartella_oggetto):
+    percorso = Path(percorso)
+    percorso.parent.mkdir(parents=True, exist_ok=True)
+    with open(percorso, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=COLONNE_CSV, delimiter=";")
+        w.writeheader()
+        for r in risultati:
+            contiene = {True: "sì", False: "no", None: "?"}[r["contiene"]]
+            w.writerow({
+                "oggetto": nome_oggetto, "ra_oggetto_deg": f"{ra:.6f}", "dec_oggetto_deg": f"{dec:.6f}",
+                "archivio": r["archivio"], "telescopio": r["telescopio"], "tipo": r["tipo"],
+                "strumento": r["strumento"], "filtro": r["filtro"], "livello": r["livello"],
+                "dimensione_MB": f"{r['dimensione'] / 1024**2:.2f}" if r["dimensione"] else "",
+                "dimensione_esatta": "sì" if r["dimensione_esatta"] else "stima",
+                "contiene_oggetto": contiene,
+                "distanza_arcmin": f"{r['distanza']:.2f}" if r["distanza"] is not None else "",
+                "data_osservazione": r["data"],
+                "esposizione_s": f"{float(r['esposizione']):.1f}" if r["esposizione"] is not None else "",
+                "id_osservazione": r["id_oss"], "target_archivio": r["target"],
+                "nome_file": r["nome_file"],
+                "cartella_destinazione": str(destinazione(base, r, cartella_oggetto).parent),
+                "url": r["url"], "verificato_wcs": r["verificato_wcs"]})
+
+
+# =============================================================================
+# IMPOSTAZIONI
+# =============================================================================
+def carica_config():
+    try:
+        with open(FILE_CONFIG, encoding="utf-8") as f:
+            c = json.load(f)
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def salva_config(c):
+    try:
+        with open(FILE_CONFIG, "w", encoding="utf-8") as f:
+            json.dump(c, f, indent=2, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def cartella_dati_predefinita():
+    for p in (Path.home() / "Scrivania" / "Astronomia", Path.home() / "Desktop" / "Astronomia",
+              Path.home() / "Astronomia"):
+        if p.is_dir():
+            return p
+    return Path.home() / "Astronomia"
+
+
+# =============================================================================
+# FINESTRA
+# =============================================================================
+class App(tk.Tk):
+    FONT_DI_SISTEMA = ("TkDefaultFont", "TkTextFont", "TkFixedFont", "TkMenuFont",
+                       "TkHeadingFont", "TkCaptionFont", "TkSmallCaptionFont",
+                       "TkIconFont", "TkTooltipFont")
+
+    def __init__(self):
+        super().__init__()
+        self.title(NOME_PROGRAMMA)
+        self.geometry("1366x800")
+        self.minsize(900, 560)
+        try:
+            self.state("zoomed")
+        except tk.TclError:
+            try:
+                self.attributes("-zoomed", True)
+            except tk.TclError:
+                pass
+        self.cfg = carica_config()
+        self.zoom = min(max(float(self.cfg.get("zoom", ZOOM_PREDEFINITO)), ZOOM_MIN), ZOOM_MAX)
+        self.coda = queue.Queue()
+        self.risultati = []          # tutti i risultati della ricerca corrente
+        self.visibili = []           # indici mostrati in tabella
+        self.oggetto = None          # dict: nome, cartella, ra, dec
+        self.occupato = False
+        self.ferma = threading.Event()
+        self.ordine = ("distanza", False)
+
+        self._prepara_stile()
+        self._costruisci()
+        self._applica_zoom()
+        for t in ("<Control-plus>", "<Control-equal>", "<Control-KP_Add>"):
+            self.bind_all(t, lambda e: self._cambia_zoom(+ZOOM_PASSO))
+        for t in ("<Control-minus>", "<Control-KP_Subtract>"):
+            self.bind_all(t, lambda e: self._cambia_zoom(-ZOOM_PASSO))
+        self.bind_all("<Control-0>", lambda e: self._cambia_zoom(None))
+        self.protocol("WM_DELETE_WINDOW", self._chiudi)
+        self.after(100, self._controlla_coda)
+        self._aggiorna_stato_pulsanti()
+
+    # -------------------------------------------------------------- stile/zoom
+    def _prepara_stile(self):
+        self._font_base = {}
+        for nome in self.FONT_DI_SISTEMA:
+            try:
+                self._font_base[nome] = tkfont.nametofont(nome).cget("size") or 10
+            except tk.TclError:
+                pass
+        fam = tkfont.nametofont("TkDefaultFont").actual()["family"]
+        self.font_titolo = tkfont.Font(family=fam, weight="bold")
+        self.font_grassetto = tkfont.Font(family=fam, weight="bold")
+        self.font_log = tkfont.Font(family=tkfont.nametofont("TkFixedFont").actual()["family"])
+        self.style = ttk.Style(self)
+        # il tema 'clam' permette barre di scorrimento larghe su Linux e su Windows
+        try:
+            self.style.theme_use("clam")
+        except tk.TclError:
+            pass
+        self.option_add("*TCombobox*Listbox.font", "TkDefaultFont")
+
+    @staticmethod
+    def _scala(dim, f):
+        n = max(1, round(abs(dim) * f))
+        return -n if dim < 0 else n
+
+    def _applica_zoom(self):
+        z = self.zoom
+        for nome, base in self._font_base.items():
+            tkfont.nametofont(nome).configure(size=self._scala(base, z))
+        base = self._font_base.get("TkDefaultFont", 10)
+        self.font_titolo.configure(size=self._scala(base, 1.25 * z))
+        self.font_grassetto.configure(size=self._scala(base, 1.1 * z))
+        self.font_log.configure(size=self._scala(self._font_base.get("TkFixedFont", base), 0.95 * z))
+        p = lambda v: max(1, round(v * z))
+        alt_riga = tkfont.nametofont("TkDefaultFont").metrics("linespace") + p(8)
+        s = self.style
+        s.configure("TButton", padding=(p(8), p(4)))
+        s.configure("Grande.TButton", font=self.font_grassetto, padding=(p(14), p(8)))
+        s.configure("Treeview", rowheight=alt_riga)
+        s.configure("Treeview.Heading", font=self.font_grassetto, padding=(p(4), p(4)))
+        s.configure("TCheckbutton", padding=p(2))
+        s.configure("TEntry", padding=p(3))
+        s.configure("TLabelframe.Label", font=self.font_grassetto)
+        # barre di scorrimento grandi (spessore e frecce)
+        spessore = p(22)
+        for orient in ("Vertical", "Horizontal"):
+            s.configure(f"{orient}.TScrollbar", arrowsize=spessore, width=spessore)
+        s.configure("TProgressbar", thickness=p(16))
+        larg_car = tkfont.nametofont("TkDefaultFont").measure("0")
+        for chiave, _, larghezza, _ in COLONNE_TABELLA:
+            self.tabella.column(chiave, width=max(30, larghezza * larg_car + p(10)))
+        self.lbl_zoom.configure(text=f"Testo {round(z * 100)}%")
+
+    def _cambia_zoom(self, delta):
+        self.zoom = ZOOM_PREDEFINITO if delta is None else min(max(round(self.zoom + delta, 2), ZOOM_MIN), ZOOM_MAX)
+        self._applica_zoom()
+        self.cfg["zoom"] = self.zoom
+        salva_config(self.cfg)
+        return "break"
+
+    # ------------------------------------------------------------------ layout
+    def _costruisci(self):
+        radice = ttk.Frame(self, padding=8)
+        radice.pack(fill=tk.BOTH, expand=True)
+
+        # --- riga 1: zoom e cartella dati
+        r1 = ttk.Frame(radice)
+        r1.pack(fill=tk.X)
+        ttk.Button(r1, text="A−", width=4, command=lambda: self._cambia_zoom(-ZOOM_PASSO)).pack(side=tk.LEFT)
+        ttk.Button(r1, text="A+", width=4, command=lambda: self._cambia_zoom(+ZOOM_PASSO)).pack(side=tk.LEFT, padx=(4, 0))
+        self.lbl_zoom = ttk.Label(r1, text="")
+        self.lbl_zoom.pack(side=tk.LEFT, padx=(8, 20))
+        ttk.Label(r1, text="Cartella dati:", font=self.font_grassetto).pack(side=tk.LEFT)
+        self.var_base = tk.StringVar(value=self.cfg.get("cartella_dati", str(cartella_dati_predefinita())))
+        ttk.Entry(r1, textvariable=self.var_base).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
+        ttk.Button(r1, text="📁 Scegli...", command=self._scegli_base).pack(side=tk.LEFT)
+        ttk.Button(r1, text="Apri", command=self._apri_base).pack(side=tk.LEFT, padx=(4, 0))
+
+        # --- riga 2: ricerca
+        rc = ttk.LabelFrame(radice, text="Ricerca", padding=8)
+        rc.pack(fill=tk.X, pady=8)
+        ttk.Label(rc, text="Oggetto (nome):").grid(row=0, column=0, sticky="w")
+        self.var_nome = tk.StringVar(value=self.cfg.get("ultimo_nome", ""))
+        e_nome = ttk.Entry(rc, textvariable=self.var_nome, width=22)
+        e_nome.grid(row=0, column=1, sticky="ew", padx=6)
+        e_nome.bind("<Return>", lambda e: self._cerca())
+        ttk.Label(rc, text="Coordinate (facoltative, anche da Wikipedia):").grid(row=0, column=2, sticky="w", padx=(12, 0))
+        self.var_coord = tk.StringVar()
+        e_coord = ttk.Entry(rc, textvariable=self.var_coord, width=36)
+        e_coord.grid(row=0, column=3, sticky="ew", padx=6)
+        e_coord.bind("<Return>", lambda e: self._cerca())
+        ttk.Label(rc, text="Raggio (′):").grid(row=0, column=4, sticky="w", padx=(12, 0))
+        self.var_raggio = tk.StringVar(value=str(self.cfg.get("raggio", RAGGIO_PREDEFINITO_ARCMIN)))
+        ttk.Spinbox(rc, from_=0.1, to=60, increment=0.5, textvariable=self.var_raggio, width=6).grid(row=0, column=5, padx=6)
+        self.btn_cerca = ttk.Button(rc, text="🔍  Cerca", style="Grande.TButton", command=self._cerca)
+        self.btn_cerca.grid(row=0, column=6, rowspan=2, sticky="nsew", padx=(12, 0))
+        rc.columnconfigure(1, weight=1)
+        rc.columnconfigure(3, weight=2)
+
+        fr_arch = ttk.Frame(rc)
+        fr_arch.grid(row=1, column=0, columnspan=6, sticky="w", pady=(6, 0))
+        self.var_archivi = {}
+        scelti = self.cfg.get("archivi", {})
+        for chiave, etichetta, attivo in ARCHIVI:
+            v = tk.BooleanVar(value=scelti.get(chiave, attivo))
+            self.var_archivi[chiave] = v
+            ttk.Checkbutton(fr_arch, text=etichetta, variable=v).pack(side=tk.LEFT, padx=(0, 12))
+        fr_opz = ttk.Frame(rc)
+        fr_opz.grid(row=2, column=0, columnspan=7, sticky="w", pady=(4, 0))
+        self.var_liv2 = tk.BooleanVar(value=self.cfg.get("livello2", False))
+        ttk.Checkbutton(fr_opz, text="Includi anche il livello 2 (esposizioni singole; di base solo livello 3, già combinate e ottimizzate)",
+                        variable=self.var_liv2).pack(side=tk.LEFT, padx=(0, 16))
+        self.var_tutti = tk.BooleanVar(value=False)
+        ttk.Checkbutton(fr_opz, text="Mostra anche i file che NON contengono l'oggetto",
+                        variable=self.var_tutti, command=self._riempi_tabella).pack(side=tk.LEFT)
+
+        self.lbl_oggetto = ttk.Label(radice, text="Scrivi un nome (es. NGC 346) o incolla le coordinate, poi Cerca.",
+                                     font=self.font_titolo)
+        self.lbl_oggetto.pack(fill=tk.X)
+        self.lbl_archivi = ttk.Label(radice, text="", foreground="#444")
+        self.lbl_archivi.pack(fill=tk.X, pady=(2, 4))
+
+        # --- barra filtri sopra la tabella
+        rf = ttk.Frame(radice)
+        rf.pack(fill=tk.X)
+        ttk.Button(rf, text="☑ Seleziona visibili", command=lambda: self._seleziona_tutti(True)).pack(side=tk.LEFT)
+        ttk.Button(rf, text="☐ Deseleziona tutti", command=lambda: self._seleziona_tutti(False)).pack(side=tk.LEFT, padx=4)
+        ttk.Label(rf, text="Telescopio:").pack(side=tk.LEFT, padx=(16, 4))
+        self.var_filtro_tel = tk.StringVar(value="Tutti")
+        self.cb_tel = ttk.Combobox(rf, textvariable=self.var_filtro_tel, state="readonly", width=16, values=["Tutti"])
+        self.cb_tel.pack(side=tk.LEFT)
+        self.cb_tel.bind("<<ComboboxSelected>>", lambda e: self._riempi_tabella())
+        ttk.Label(rf, text="Cerca nel testo:").pack(side=tk.LEFT, padx=(16, 4))
+        self.var_testo = tk.StringVar()
+        e_t = ttk.Entry(rf, textvariable=self.var_testo, width=14)
+        e_t.pack(side=tk.LEFT)
+        self.var_testo.trace_add("write", lambda *a: self._riempi_tabella())
+        self.lbl_sel = ttk.Label(rf, text="", font=self.font_grassetto)
+        self.lbl_sel.pack(side=tk.RIGHT)
+
+        # --- in basso (impacchettati prima della tabella, così restano sempre visibili)
+        basso = ttk.Frame(radice)
+        basso.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
+        self.log = tk.Text(basso, height=4, wrap="word", font=self.font_log)
+        sb_log = ttk.Scrollbar(basso, orient=tk.VERTICAL, command=self.log.yview)
+        self.log.configure(yscrollcommand=sb_log.set)
+        fr_dl = ttk.Frame(basso)
+        fr_dl.pack(fill=tk.X, pady=(0, 6))
+        self.btn_scarica = ttk.Button(fr_dl, text="⬇  Scarica selezionati", style="Grande.TButton",
+                                      command=self._scarica)
+        self.btn_scarica.pack(side=tk.LEFT)
+        self.btn_script = ttk.Button(fr_dl, text="Salva solo script .sh/.bat", command=self._solo_script)
+        self.btn_script.pack(side=tk.LEFT, padx=6)
+        self.btn_csv = ttk.Button(fr_dl, text="💾 Salva tabella CSV", command=self._salva_tabella)
+        self.btn_csv.pack(side=tk.LEFT, padx=(0, 6))
+        self.var_salva_script = tk.BooleanVar(value=bool(self.cfg.get("salva_script", False)))
+        ttk.Checkbutton(fr_dl, text="Crea lo script .sh/.bat a ogni download", variable=self.var_salva_script,
+                        command=self._ricorda_opzioni).pack(side=tk.LEFT, padx=(0, 6))
+        self.btn_ferma = ttk.Button(fr_dl, text="■ Interrompi", command=self._interrompi)
+        self.btn_ferma.pack(side=tk.LEFT)
+        fr_pr = ttk.Frame(fr_dl)
+        fr_pr.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(12, 0))
+        self.lbl_prog = ttk.Label(fr_pr, text="")
+        self.lbl_prog.pack(fill=tk.X)
+        self.prog_file = ttk.Progressbar(fr_pr, mode="determinate")
+        self.prog_file.pack(fill=tk.X)
+        self.prog_tot = ttk.Progressbar(fr_pr, mode="determinate")
+        self.prog_tot.pack(fill=tk.X, pady=(2, 0))
+        sb_log.pack(side=tk.RIGHT, fill=tk.Y)
+        self.log.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        # --- tabella
+        ft = ttk.Frame(radice)
+        ft.pack(fill=tk.BOTH, expand=True, pady=(6, 0))
+        chiavi = [c[0] for c in COLONNE_TABELLA]
+        self.tabella = ttk.Treeview(ft, columns=chiavi, show="headings", selectmode="browse")
+        for chiave, titolo, _, allin in COLONNE_TABELLA:
+            self.tabella.heading(chiave, text=titolo, command=lambda c=chiave: self._ordina(c))
+            self.tabella.column(chiave, anchor=allin, stretch=(chiave == "nome_file"))
+        sb_v = ttk.Scrollbar(ft, orient=tk.VERTICAL, command=self.tabella.yview)
+        sb_h = ttk.Scrollbar(ft, orient=tk.HORIZONTAL, command=self.tabella.xview)
+        self.tabella.configure(yscrollcommand=sb_v.set, xscrollcommand=sb_h.set)
+        self.tabella.grid(row=0, column=0, sticky="nsew")
+        sb_v.grid(row=0, column=1, sticky="ns")
+        sb_h.grid(row=1, column=0, sticky="ew")
+        ft.rowconfigure(0, weight=1)
+        ft.columnconfigure(0, weight=1)
+        self.tabella.tag_configure("no", foreground="#999999")
+        self.tabella.tag_configure("sel", background="#d8ecff")
+        self.tabella.bind("<Button-1>", self._clic_tabella)
+        self.tabella.bind("<space>", self._spazio_tabella)
+        # rotellina del mouse anche su Linux (Button-4/5)
+        self.tabella.bind("<Button-4>", lambda e: self.tabella.yview_scroll(-3, "units"))
+        self.tabella.bind("<Button-5>", lambda e: self.tabella.yview_scroll(3, "units"))
+
+    # -------------------------------------------------------------- utilità
+    def _scrivi_log(self, testo):
+        self.log.insert(tk.END, f"{datetime.now():%H:%M:%S}  {testo}\n")
+        self.log.see(tk.END)
+
+    def _aggiorna_stato_pulsanti(self):
+        n_sel = sum(1 for r in self.risultati if r["selezionato"])
+        stato = tk.DISABLED if self.occupato else tk.NORMAL
+        self.btn_cerca.configure(state=stato)
+        self.btn_scarica.configure(state=tk.NORMAL if n_sel and not self.occupato else tk.DISABLED)
+        self.btn_script.configure(state=tk.NORMAL if n_sel and not self.occupato else tk.DISABLED)
+        self.btn_ferma.configure(state=tk.NORMAL if self.occupato else tk.DISABLED)
+        self.btn_csv.configure(state=tk.NORMAL if self.risultati and not self.occupato else tk.DISABLED)
+
+    def _scegli_base(self):
+        d = filedialog.askdirectory(title="Cartella in cui salvare i dati",
+                                    initialdir=self.var_base.get() if Path(self.var_base.get()).is_dir() else str(Path.home()))
+        if d:
+            self.var_base.set(d)
+            self.cfg["cartella_dati"] = d
+            salva_config(self.cfg)
+            self._riempi_tabella()
+
+    def _apri_base(self):
+        p = Path(self.var_base.get())
+        if not p.is_dir():
+            messagebox.showinfo("Cartella", "La cartella non esiste ancora: verrà creata al primo download.")
+            return
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(p))
+            else:
+                import subprocess
+                subprocess.Popen(["xdg-open", str(p)])
+        except Exception as e:
+            messagebox.showerror("Errore", str(e))
+
+    def _base(self):
+        return Path(self.var_base.get()).expanduser()
+
+    # -------------------------------------------------------------- ricerca
+    def _cerca(self):
+        if self.occupato:
+            return
+        nome = self.var_nome.get().strip()
+        testo_coord = self.var_coord.get().strip()
+        if not nome and not testo_coord:
+            messagebox.showinfo("Ricerca", "Scrivi il nome di un oggetto oppure le coordinate.")
+            return
+        try:
+            raggio = float(self.var_raggio.get().replace(",", ".")) / 60
+            if raggio <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Raggio", "Il raggio deve essere un numero positivo (primi d'arco).")
+            return
+        coordinate = None
+        if testo_coord:
+            try:
+                coordinate = leggi_coordinate(testo_coord)
+            except ValueError as e:
+                messagebox.showerror("Coordinate non valide", str(e))
+                return
+        archivi = [k for k, v in self.var_archivi.items() if v.get()]
+        if not archivi:
+            messagebox.showinfo("Ricerca", "Seleziona almeno un archivio.")
+            return
+        livelli = [2, 3] if self.var_liv2.get() else [3]
+        self.cfg.update({"ultimo_nome": nome, "raggio": self.var_raggio.get(), "livello2": self.var_liv2.get(),
+                         "archivi": {k: v.get() for k, v in self.var_archivi.items()},
+                         "cartella_dati": self.var_base.get()})
+        salva_config(self.cfg)
+
+        self.risultati, self.visibili = [], []
+        self.tabella.delete(*self.tabella.get_children())
+        self.occupato = True
+        self.ferma.clear()
+        self._aggiorna_stato_pulsanti()
+        self.lbl_oggetto.configure(text="Ricerca in corso...")
+        self.prog_tot.configure(mode="indeterminate")
+        self.prog_tot.start(12)
+
+        def lavoro():
+            try:
+                if coordinate is None:
+                    self.coda.put(("log", f"Risoluzione del nome '{nome}' (Sesame/CDS)..."))
+                    ra, dec = risolvi_nome(nome)
+                else:
+                    ra, dec = coordinate
+                cart = nome_cartella_oggetto(nome) if nome else f"RA{ra:07.3f}_DEC{dec:+07.3f}"
+                self.coda.put(("oggetto", {"nome": nome or cart, "cartella": cart, "ra": ra, "dec": dec}))
+                stati = {}
+                with ThreadPoolExecutor(max_workers=len(archivi)) as ex:
+                    futuri = {ex.submit(FUNZIONI_ARCHIVI[k], ra, dec, raggio, livelli,
+                                        lambda m: self.coda.put(("log", m))): k for k in archivi}
+                    for fut in as_completed(futuri):
+                        k = futuri[fut]
+                        try:
+                            ris = completa_verifica(fut.result(), ra, dec)
+                            stati[k] = f"{len(ris)} file"
+                            self.coda.put(("risultati", ris))
+                        except Exception as e:
+                            stati[k] = "errore"
+                            self.coda.put(("log", f"{k}: ERRORE {type(e).__name__}: {e}"))
+                        self.coda.put(("stati", dict(stati)))
+                self.coda.put(("fine_ricerca", None))
+            except Exception as e:
+                self.coda.put(("errore", f"{type(e).__name__}: {e}"))
+
+        threading.Thread(target=lavoro, daemon=True).start()
+
+    def _controlla_coda(self):
+        try:
+            while True:
+                tipo, dato = self.coda.get_nowait()
+                if tipo == "log":
+                    self._scrivi_log(dato)
+                elif tipo == "oggetto":
+                    self.oggetto = dato
+                    self.lbl_oggetto.configure(
+                        text=f"{dato['nome']}   {formatta_coordinate(dato['ra'], dato['dec'])}")
+                    self._scrivi_log(f"Oggetto: {dato['nome']} -> cartella '{dato['cartella']}'")
+                elif tipo == "risultati":
+                    self.risultati.extend(dato)
+                    self._aggiorna_filtro_telescopi()
+                    self._riempi_tabella()
+                elif tipo == "stati":
+                    etich = {k: re.split(r"[:(,]", e)[0].strip() for k, e, _ in ARCHIVI}
+                    self.lbl_archivi.configure(text="   ".join(f"{etich[k]}: {v}" for k, v in dato.items()))
+                elif tipo == "fine_ricerca":
+                    self._fine_ricerca()
+                elif tipo == "progresso":
+                    self._mostra_progresso(*dato)
+                elif tipo == "file_fatto":
+                    self._file_fatto(*dato)
+                elif tipo == "fine_download":
+                    self._fine_download(dato)
+                elif tipo == "errore":
+                    self._scrivi_log("ERRORE: " + dato)
+                    messagebox.showerror("Errore", dato)
+                    self.occupato = False
+                    self.prog_tot.stop()
+                    self.prog_tot.configure(mode="determinate", value=0)
+                    self.lbl_oggetto.configure(text="Ricerca non riuscita.")
+                    self._aggiorna_stato_pulsanti()
+        except queue.Empty:
+            pass
+        self.after(100, self._controlla_coda)
+
+    def _fine_ricerca(self):
+        self.occupato = False
+        self.prog_tot.stop()
+        self.prog_tot.configure(mode="determinate", value=0)
+        n = len(self.risultati)
+        n_dentro = sum(1 for r in self.risultati if r["contiene"] is True)
+        if n == 0:
+            self._scrivi_log("Nessun file trovato negli archivi selezionati.")
+            messagebox.showinfo("Risultati", "Nessun file trovato. Prova ad aumentare il raggio "
+                                             "o a selezionare altri archivi.")
+        else:
+            self._scrivi_log(f"Trovati {n} file, di cui {n_dentro} contengono sicuramente l'oggetto. "
+                             f"Per salvare la tabella usa '💾 Salva tabella CSV'.")
+        self._aggiorna_stato_pulsanti()
+
+    def _cartella_ricerca(self):
+        return self._base() / CARTELLA_RICERCHE / self.oggetto["cartella"]
+
+    # -------------------------------------------------------------- tabella
+    def _aggiorna_filtro_telescopi(self):
+        tel = sorted({r["telescopio"] for r in self.risultati})
+        self.cb_tel.configure(values=["Tutti"] + tel)
+
+    def _passa_filtri(self, r):
+        if not self.var_tutti.get() and r["contiene"] is False:
+            return False
+        t = self.var_filtro_tel.get()
+        if t and t != "Tutti" and r["telescopio"] != t:
+            return False
+        testo = self.var_testo.get().strip().lower()
+        if testo and testo not in " ".join(str(r[k]) for k in
+                                           ("telescopio", "strumento", "filtro", "nome_file", "target")).lower():
+            return False
+        return True
+
+    def _valori_riga(self, r):
+        cont = {True: "sì", False: "no", None: "?"}[r["contiene"]]
+        if r["verificato_wcs"] == "sì":
+            cont = "sì ✓"
+        elif r["verificato_wcs"] == "no":
+            cont = "no ✗"
+        return ("☑" if r["selezionato"] else "☐", r["telescopio"], r["tipo"], r["strumento"],
+                r["filtro"], formatta_dimensione(r["dimensione"], r["dimensione_esatta"]), cont,
+                f"{r['distanza']:.1f}" if r["distanza"] is not None else "", r["data"], r["livello"],
+                r["nome_file"], r["archivio"])
+
+    def _chiave_ordine(self, r, col):
+        if col == "dimensione":
+            return r["dimensione"] or 0
+        if col == "distanza":
+            return r["distanza"] if r["distanza"] is not None else 1e9
+        if col == "sel":
+            return not r["selezionato"]
+        if col == "contiene":
+            return {True: 0, None: 1, False: 2}[r["contiene"]]
+        return str(r.get(col, "")).lower()
+
+    def _ordina(self, col):
+        attuale, inverso = self.ordine
+        self.ordine = (col, not inverso if attuale == col else False)
+        self._riempi_tabella()
+
+    def _riempi_tabella(self):
+        col, inverso = self.ordine
+        indici = [i for i, r in enumerate(self.risultati) if self._passa_filtri(r)]
+        indici.sort(key=lambda i: self._chiave_ordine(self.risultati[i], col), reverse=inverso)
+        self.visibili = indici
+        self.tabella.delete(*self.tabella.get_children())
+        for i in indici:
+            r = self.risultati[i]
+            tag = ("sel",) if r["selezionato"] else (("no",) if r["contiene"] is False else ())
+            self.tabella.insert("", tk.END, iid=str(i), values=self._valori_riga(r), tags=tag)
+        for chiave, titolo, _, _ in COLONNE_TABELLA:
+            freccia = (" ▼" if inverso else " ▲") if chiave == col else ""
+            self.tabella.heading(chiave, text=titolo + freccia)
+        self._aggiorna_conteggio()
+
+    def _aggiorna_riga(self, i):
+        r = self.risultati[i]
+        if self.tabella.exists(str(i)):
+            tag = ("sel",) if r["selezionato"] else (("no",) if r["contiene"] is False else ())
+            self.tabella.item(str(i), values=self._valori_riga(r), tags=tag)
+
+    def _aggiorna_conteggio(self):
+        sel = [r for r in self.risultati if r["selezionato"]]
+        tot = sum(r["dimensione"] or 0 for r in sel)
+        ignote = sum(1 for r in sel if r["dimensione"] is None)
+        testo = f"Mostrati {len(self.visibili)} di {len(self.risultati)}   |   Selezionati: {len(sel)} file, {formatta_dimensione(tot, True) if tot else '0'}"
+        if ignote:
+            testo += f" (+{ignote} di dimensione ignota)"
+        self.lbl_sel.configure(text=testo)
+        self._aggiorna_stato_pulsanti()
+
+    def _cambia_selezione(self, i):
+        self.risultati[i]["selezionato"] = not self.risultati[i]["selezionato"]
+        self._aggiorna_riga(i)
+        self._aggiorna_conteggio()
+
+    def _clic_tabella(self, evento):
+        if self.tabella.identify_region(evento.x, evento.y) != "cell":
+            return
+        riga = self.tabella.identify_row(evento.y)
+        if riga and not self.occupato:
+            self._cambia_selezione(int(riga))
+
+    def _spazio_tabella(self, evento):
+        riga = self.tabella.focus()
+        if riga and not self.occupato:
+            self._cambia_selezione(int(riga))
+        return "break"
+
+    def _seleziona_tutti(self, valore):
+        indici = self.visibili if valore else range(len(self.risultati))
+        for i in indici:
+            self.risultati[i]["selezionato"] = valore
+        self._riempi_tabella()
+
+    # -------------------------------------------------------------- download
+    def _selezionati(self):
+        return [r for r in self.risultati if r["selezionato"]]
+
+    def _salva_script(self, righe):
+        nome_base = f"scarica_{datetime.now():%Y%m%d_%H%M}"
+        sh, bat = scrivi_script_download(self._cartella_ricerca(), self._base(), righe,
+                                         self.oggetto["cartella"], nome_base)
+        self._scrivi_log(f"Script di download salvati: {sh}  e  {bat.name}")
+        return sh, bat
+
+    def _ricorda_opzioni(self):
+        self.cfg["salva_script"] = self.var_salva_script.get()
+        salva_config(self.cfg)
+
+    def _salva_tabella(self):
+        """Salva la tabella completa (con la verifica WCS dei file già scaricati)
+        solo quando lo chiede l'utente, nel percorso che sceglie."""
+        if not self.risultati or not self.oggetto:
+            return
+        cartella = self._cartella_ricerca()
+        percorso = filedialog.asksaveasfilename(
+            title="Salva la tabella dei risultati", defaultextension=".csv",
+            initialdir=str(cartella if cartella.is_dir() else self._base()),
+            initialfile=f"{self.oggetto['cartella']}_risultati_{datetime.now():%Y%m%d_%H%M}.csv",
+            filetypes=[("Tabella CSV", "*.csv"), ("Tutti i file", "*.*")])
+        if not percorso:
+            return
+        try:
+            scrivi_csv(percorso, self.risultati, self.oggetto["nome"], self.oggetto["ra"], self.oggetto["dec"],
+                       self._base(), self.oggetto["cartella"])
+            self._scrivi_log(f"Tabella salvata: {percorso}")
+        except OSError as e:
+            messagebox.showerror("Errore", f"Impossibile salvare la tabella:\n{e}")
+
+    def _solo_script(self):
+        righe = self._selezionati()
+        if not righe:
+            return
+        try:
+            sh, bat = self._salva_script(righe)
+            messagebox.showinfo("Script salvati", f"Script salvati in:\n{sh.parent}\n\n"
+                                                  f"Ubuntu:   bash {sh.name}\nWindows:  doppio clic su {bat.name}")
+        except OSError as e:
+            messagebox.showerror("Errore", str(e))
+
+    def _scarica(self):
+        righe = self._selezionati()
+        if not righe or self.occupato:
+            return
+        tot = sum(r["dimensione"] or 0 for r in righe)
+        base = self._base()
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            libero = shutil.disk_usage(base).free
+        except OSError as e:
+            messagebox.showerror("Cartella dati", f"Impossibile usare la cartella:\n{base}\n\n{e}")
+            return
+        if tot and tot > libero * 0.95:
+            if not messagebox.askyesno("Spazio su disco", f"Servono circa {formatta_dimensione(tot)}, "
+                                       f"liberi {formatta_dimensione(libero)}. Continuare comunque?"):
+                return
+        if self.var_salva_script.get():
+            try:
+                self._salva_script(righe)
+            except OSError as e:
+                self._scrivi_log(f"Script non salvati: {e}")
+        self.occupato = True
+        self.ferma.clear()
+        self._aggiorna_stato_pulsanti()
+        ogg = dict(self.oggetto)
+        indici = [i for i, r in enumerate(self.risultati) if r["selezionato"]]
+        self.prog_tot.configure(maximum=max(1, len(indici)), value=0)
+
+        def lavoro():
+            esiti = {"completato": 0, "già presente": 0, "interrotto": 0, "errore": 0}
+            for n, i in enumerate(indici, 1):
+                if self.ferma.is_set():
+                    break
+                r = self.risultati[i]
+                dest = destinazione(base, r, ogg["cartella"])
+                self.coda.put(("progresso", (n, len(indici), r["nome_file"], 0, r["dimensione"])))
+                ultimo = [0.0]
+
+                def prog(ricevuti, totale, n=n, nome=r["nome_file"]):
+                    adesso = time.monotonic()
+                    if adesso - ultimo[0] > 0.25:
+                        ultimo[0] = adesso
+                        self.coda.put(("progresso", (n, len(indici), nome, ricevuti, totale)))
+                esito, wcs = "errore", ""
+                for tentativo in range(3):
+                    try:
+                        esito = scarica_file(r["url"], dest, r["dimensione"] if r["dimensione_esatta"] else None,
+                                             self.ferma, prog)
+                        break
+                    except Exception as e:
+                        self.coda.put(("log", f"{r['nome_file']}: tentativo {tentativo + 1} fallito ({e})"))
+                        if self.ferma.wait(5 * (tentativo + 1)):
+                            esito = "interrotto"
+                            break
+                if esito in ("completato", "già presente") and dest.exists():
+                    wcs = verifica_wcs(dest, ogg["ra"], ogg["dec"])
+                esiti[esito] = esiti.get(esito, 0) + 1
+                self.coda.put(("file_fatto", (i, n, esito, wcs, str(dest))))
+            self.coda.put(("fine_download", esiti))
+
+        threading.Thread(target=lavoro, daemon=True).start()
+
+    def _mostra_progresso(self, n, tot, nome, ricevuti, totale):
+        if totale:
+            self.prog_file.configure(maximum=totale, value=min(ricevuti, totale))
+            testo = f"{formatta_dimensione(ricevuti)} di {formatta_dimensione(totale)}"
+        else:
+            self.prog_file.configure(maximum=1, value=0)
+            testo = formatta_dimensione(ricevuti) if ricevuti else ""
+        self.lbl_prog.configure(text=f"File {n}/{tot}: {nome}   {testo}")
+
+    def _file_fatto(self, i, n, esito, wcs, dest):
+        r = self.risultati[i]
+        if wcs:
+            r["verificato_wcs"] = wcs
+        self.prog_tot.configure(value=n)
+        self._aggiorna_riga(i)
+        msg = f"{r['nome_file']}: {esito}"
+        if wcs:
+            msg += f" | oggetto nel campo (WCS): {wcs}"
+        self._scrivi_log(msg + (f"  -> {Path(dest).parent}" if esito == "completato" else ""))
+
+    def _fine_download(self, esiti):
+        self.occupato = False
+        self._aggiorna_stato_pulsanti()
+        self.lbl_prog.configure(text="Download terminato" if not self.ferma.is_set() else "Download interrotto")
+        riepilogo = ", ".join(f"{k}: {v}" for k, v in esiti.items() if v)
+        self._scrivi_log("Fine download. " + riepilogo)
+        if esiti.get("errore") or esiti.get("interrotto"):
+            messagebox.showinfo("Download", f"{riepilogo}\n\nPer riprendere premi di nuovo 'Scarica': "
+                                            f"i file parziali (.part) ripartono dal punto in cui si erano fermati.")
+
+    def _interrompi(self):
+        self.ferma.set()
+        self._scrivi_log("Interruzione richiesta: i file parziali (.part) verranno ripresi al prossimo download.")
+
+    def _chiudi(self):
+        if self.occupato and not messagebox.askyesno("Uscire?", "C'è un'operazione in corso. Uscire comunque?\n"
+                                                                "(i download parziali si potranno riprendere)"):
+            return
+        self.ferma.set()
+        self.destroy()
+
+
+# =============================================================================
+# AUTOTEST E DIAGNOSTICA
+# =============================================================================
+def autotest():
+    """Prove senza rete: coordinate, nomi, impronte, script, CSV, moduli e Tk."""
+    import tempfile
+    print(f"AUTOTEST {NOME_PROGRAMMA}")
+    ok = True
+
+    def verifica(cond, testo):
+        nonlocal ok
+        print(("[ok] " if cond else "[ERRORE] ") + testo)
+        ok &= bool(cond)
+
+    try:
+        ra, dec = leggi_coordinate("00h 59m 05.090s −72° 10′ 33.24″")
+        verifica(abs(ra - 14.771208) < 1e-4 and abs(dec + 72.17590) < 1e-4, f"coordinate Wikipedia -> {ra:.5f} {dec:.5f}")
+        ra, dec = leggi_coordinate("RA 05h35m17.3s Dec -05d23m28s")
+        verifica(abs(ra - 83.82208) < 1e-4 and abs(dec + 5.39111) < 1e-4, "coordinate con RA/Dec")
+        verifica(leggi_coordinate("10:00:00 +02:30:00") == (150.0, 2.5), "coordinate con i due punti")
+        verifica(leggi_coordinate("14.77 -72.18") == (14.77, -72.18), "coordinate decimali")
+        verifica(nome_cartella_oggetto("ngc 346") == "NGC_346" and nome_cartella_oggetto("IC1234") == "IC_1234"
+                 and nome_cartella_oggetto("Cartwheel Galaxy") == "Cartwheel_Galaxy", "nomi delle cartelle")
+        f = leggi_s_region("POLYGON ICRS 14.7 -72.2 14.9 -72.2 14.9 -72.1 14.7 -72.1")
+        verifica(contiene_punto(f, 14.8, -72.15) is True and contiene_punto(f, 15.5, -72.15) is False, "impronta poligono")
+        verifica(contiene_punto(leggi_s_region("CIRCLE ICRS 10 20 0.1"), 10.05, 20) is True, "impronta cerchio")
+        verifica(contiene_punto(leggi_s_region("BOX ICRS 10 20 0.2 0.2"), 10.0, 20.12) is False, "impronta rettangolo")
+        verifica(contiene_punto(leggi_s_region(None), 1, 1) is None, "impronta assente")
+        verifica(livello_ammesso(3, [3]) and not livello_ammesso("2", [3]) and livello_ammesso(None, [3]),
+                 "filtro sul livello")
+        q = condizione_riquadro(0.1, 10, 0.5)
+        verifica("OR" in q and "359" in q and "BETWEEN 9.5" in q, "riquadro per Chandra (RA = 0)")
+        verifica(telescopio_da("mast", "JWST")[1] == "JWST" and telescopio_da("eso", "", "ESO-VLT-U1")[1] == "VLT",
+                 "nomi dei telescopi")
+        with tempfile.TemporaryDirectory() as d:
+            righe = [_risultato(archivio="MAST", telescopio="JWST", cartella_telescopio="JWST",
+                                nome_file="prova_i2d.fits", url="https://example.org/a?b=1&c=%20",
+                                dimensione=1234, contiene=True, distanza=0.5)]
+            sh, bat = scrivi_script_download(Path(d) / "r", Path(d), righe, "NGC_346", "scarica_test")
+            testo = sh.read_text(encoding="utf-8")
+            verifica("JWST/NGC_346/prova_i2d.fits" in testo and "-C -" in testo, "script .sh")
+            verifica("%%%%20" in bat.read_text(encoding="utf-8"), "script .bat")
+            scrivi_csv(Path(d) / "r" / "t.csv", righe, "NGC 346", 14.77, -72.17, Path(d), "NGC_346")
+            verifica((Path(d) / "r" / "t.csv").stat().st_size > 100, "tabella CSV")
+        import astropy, pyvo
+        from astroquery.mast import Observations   # noqa: F401
+        from astropy.wcs import WCS                 # noqa: F401
+        verifica(True, f"moduli: astropy {astropy.__version__}, pyvo {pyvo.__version__}, "
+                       f"astroquery {__import__('astroquery').__version__}")
+        radice = tk.Tk()
+        radice.withdraw()
+        st = ttk.Style(radice)
+        st.theme_use("clam")
+        radice.destroy()
+        verifica(True, "finestra Tk")
+    except Exception:
+        traceback.print_exc()
+        ok = False
+    print("AUTOTEST SUPERATO" if ok else "AUTOTEST FALLITO")
+    return 0 if ok else 1
+
+
+def diagnostica():
+    """Interroga davvero ogni archivio (serve Internet) e scrive cosa trova."""
+    print(f"DIAGNOSTICA {NOME_PROGRAMMA} - {datetime.now():%Y-%m-%d %H:%M}")
+    try:
+        ra, dec = risolvi_nome("NGC 346")
+        print(f"[ok] Sesame: NGC 346 -> {ra:.5f} {dec:.5f}")
+    except Exception as e:
+        print(f"[ERRORE] Sesame: {e}")
+        ra, dec = 14.77083, -72.17583
+    for chiave, etichetta, _ in ARCHIVI:
+        t0 = time.time()
+        try:
+            ris = completa_verifica(FUNZIONI_ARCHIVI[chiave](ra, dec, 1 / 60, [2, 3], print), ra, dec)
+            dentro = sum(1 for r in ris if r["contiene"])
+            per_livello = {}
+            for r in ris:
+                per_livello[r["livello"] or "?"] = per_livello.get(r["livello"] or "?", 0) + 1
+            print(f"[ok] {etichetta}: {len(ris)} file (livelli 2+3), {dentro} contengono l'oggetto, "
+                  f"per livello {per_livello} ({time.time() - t0:.0f} s)")
+            for r in ris[:3]:
+                print(f"       {r['telescopio']} | {r['strumento']} | {r['filtro']} | "
+                      f"{formatta_dimensione(r['dimensione'], r['dimensione_esatta'])} | "
+                      f"contiene={r['contiene']} | {r['nome_file']}\n       {r['url']}")
+        except Exception as e:
+            print(f"[ERRORE] {etichetta}: {type(e).__name__}: {e}")
+            traceback.print_exc()
+    return 0
+
+
+def _uscita_testo(nome):
+    """Negli eseguibili senza console (Windows) stdout può non esistere:
+    in quel caso si scrive in <nome>_risultato.txt nella cartella corrente."""
+    if sys.stdout is None or not hasattr(sys.stdout, "write"):
+        sys.stdout = sys.stderr = open(Path.cwd() / f"{nome}_risultato.txt", "w", encoding="utf-8", buffering=1)
+
+
+def main():
+    if "--autotest" in sys.argv:
+        _uscita_testo("autotest")
+        sys.exit(autotest())
+    if "--diagnostica" in sys.argv:
+        _uscita_testo("diagnostica")
+        sys.exit(diagnostica())
+    if getattr(sys, "frozen", False) or sys.stderr is None:
+        try:
+            log = open(Path.home() / ".ricerca_archivi_fits.log", "a", encoding="utf-8", buffering=1)
+            log.write(f"\n--- avvio {datetime.now():%Y-%m-%d %H:%M:%S} ---\n")
+            sys.stdout = sys.stderr = log
+        except OSError:
+            sys.stdout = sys.stderr = open(os.devnull, "w")
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            pass
+    App().mainloop()
+
+
+if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
+    main()
