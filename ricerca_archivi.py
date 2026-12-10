@@ -60,7 +60,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.6"
+VERSIONE = "1.7"
 # lista condivisa con Atlante Celeste: oggetti da cercare con calma
 FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
@@ -1536,7 +1536,9 @@ def scarica_file(url, dest, dimensione_attesa, ferma, progresso):
     riprende dal punto in cui si era interrotto (header HTTP Range)."""
     dest = Path(dest)
     if dest.exists() and (not dimensione_attesa or dest.stat().st_size >= dimensione_attesa):
-        return "già presente"
+        if firma_valida(dest, dest.name):
+            return "già presente"
+        dest.unlink()                    # c'era un messaggio del server al posto del file: si riscarica
     dest.parent.mkdir(parents=True, exist_ok=True)
     parziale = dest.with_name(dest.name + ".part")
     gia = parziale.stat().st_size if parziale.exists() else 0
@@ -1567,6 +1569,9 @@ def scarica_file(url, dest, dimensione_attesa, ferma, progresso):
                 f.write(blocco)
                 ricevuti += len(blocco)
                 progresso(ricevuti, totale)
+    if dimensione_attesa and ricevuti < 0.98 * dimensione_attesa:
+        raise IOError(f"arrivati {formatta_dimensione(ricevuti)} su {formatta_dimensione(dimensione_attesa)}: "
+                      "il .part resta e il prossimo tentativo riprende da lì")
     controlla_contenuto(parziale, dest.name)
     os.replace(parziale, dest)
     return "completato"
@@ -1576,17 +1581,36 @@ class ContenutoSbagliato(Exception):
     """Il server ha risposto con un messaggio (errore, pagina web) invece del file."""
 
 
+FIRME_FILE = {  # estensione -> inizi possibili del file
+    (".fits", ".fit", ".fts", ".fits.gz", ".fit.gz"): (b"SIMPLE", b"\x1f\x8b"),
+    (".gz",): (b"\x1f\x8b",),
+    (".asdf",): (b"#ASDF",),
+    (".png",): (b"\x89PNG",),
+    (".jpg", ".jpeg"): (b"\xff\xd8",),
+}
+
+
+def firma_valida(percorso, nome):
+    """True se l'inizio del file corrisponde al suo tipo (FITS, gzip, ASDF, PNG,
+    JPEG). I file di altro tipo (senza firma riconoscibile) vengono accettati."""
+    nome = str(nome).lower()
+    for estensioni, firme in FIRME_FILE.items():
+        if nome.endswith(estensioni):
+            with open(percorso, "rb") as f:
+                inizio = f.read(16)
+            return any(inizio.startswith(x) for x in firme)
+    return True
+
+
 def controlla_contenuto(percorso, nome):
-    """Un FITS inizia con 'SIMPLE', un .gz con 1f 8b. Se arriva un file piccolo
-    che non è né l'uno né l'altro è un messaggio d'errore del server: lo cancella."""
+    """Se il file scaricato non inizia come dovrebbe (es. un FITS senza 'SIMPLE'),
+    il server ha mandato un messaggio d'errore al posto del file: lo cancella."""
     percorso = Path(percorso)
     n = percorso.stat().st_size
-    if n > 100_000 or not str(nome).lower().endswith((".fits", ".fits.gz", ".fit", ".fts")):
+    if firma_valida(percorso, nome):
         return
     with open(percorso, "rb") as f:
         inizio = f.read(400)
-    if inizio.startswith(b"SIMPLE") or inizio.startswith(b"\x1f\x8b"):
-        return
     percorso.unlink()
     testo = inizio.decode("utf-8", "replace").strip().replace("\n", " ")[:120]
     raise ContenutoSbagliato(f"il server ha mandato {n} byte invece del file: «{testo}»")
@@ -1612,6 +1636,8 @@ def url_candidati(uri, nome_file, url_osservazione=None):
     uri = str(uri)
     mast = URL_MAST_DOWNLOAD + urllib.parse.quote(uri, safe=":/")
     if not uri.startswith("mast:HLSP/url/"):
+        if uri.startswith("mast:HLSP/"):      # riserva: l'archivio statico degli HLSP
+            return [mast, "https://archive.stsci.edu/hlsps/" + uri[len("mast:HLSP/"):]]
         return [mast]
     out = []
     u = str(url_osservazione or "")
@@ -2739,7 +2765,9 @@ def autotest_mosaici(verifica):
                       "hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits")
     verifica(len(c) == 3 and c[0].startswith("https://archive.stsci.edu/pub/hlsp/frontier/abell2744/")
              and c[1] == "https://archive.stsci.edu/cgi-bin/getdata.cgi?dataset=hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz"
-             and url_candidati("mast:HLSP/phangs-jwst/v1p1/a.fits", "a.fits") == [URL_MAST_DOWNLOAD + "mast:HLSP/phangs-jwst/v1p1/a.fits"],
+             and url_candidati("mast:HLSP/phangs-jwst/v1p1/a.fits", "a.fits")
+             == [URL_MAST_DOWNLOAD + "mast:HLSP/phangs-jwst/v1p1/a.fits", "https://archive.stsci.edu/hlsps/phangs-jwst/v1p1/a.fits"]
+             and url_candidati("mast:JWST/product/b.fits", "b.fits") == [URL_MAST_DOWNLOAD + "mast:JWST/product/b.fits"],
              "mosaici: indirizzi alternativi per gli HLSP vecchi (HLSP/url/getdata.cgi)")
     with __import__("tempfile").TemporaryDirectory() as d:
         finto = Path(d) / "x.fits.part"
@@ -2752,7 +2780,22 @@ def autotest_mosaici(verifica):
         buono = Path(d) / "y.fits.part"
         buono.write_bytes(b"SIMPLE  =                    T" + b" " * 50)
         controlla_contenuto(buono, "y.fits")
-        verifica(ok_c and buono.exists(), "risposta d'errore di pochi byte riconosciuta e cancellata")
+        altro = Path(d) / "z.part"
+        altro.write_bytes(b"qualsiasi cosa")
+        controlla_contenuto(altro, "z.txt")
+        asdf = Path(d) / "r.asdf"
+        asdf.write_bytes(b"#ASDF 1.0.0\n")
+        verifica(ok_c and buono.exists() and altro.exists() and firma_valida(asdf, "r.asdf")
+                 and not firma_valida(finto.with_name("y.fits.part") if False else buono, "y.png"),
+                 "firme dei file: messaggio d'errore scartato; FITS, ASDF e file senza firma accettati")
+        # file già presente ma non valido: va riscaricato (qui senza rete: deve sparire e dare errore di rete)
+        vecchio = Path(d) / "v.fits"
+        vecchio.write_bytes(b"Error")
+        try:
+            scarica_file("http://127.0.0.1:9/v.fits", vecchio, 5, threading.Event(), lambda *a: None)
+        except Exception:
+            pass
+        verifica(not vecchio.exists(), "file già presente ma non valido: cancellato e riscaricato")
     s = scegli_file(P("hlsp_legus_hst_wfc3_ngc628-c_f438w_v1_drc.fits", "hlsp_legus_hst_acs_ngc628-c_f435w_v1_drc.fits",
                       "hlsp_legus_hst_acs_ngc628-c_f555w_v1_drc.fits", "hlsp_legus_hst_acs_ngc628-c_f814w_v1_drc.fits",
                       "hlsp_legus_hst_wfc3_ngc628-c_f275w_v1_drc.fits"), _F_LEGUS, (), ["ngc628"])
