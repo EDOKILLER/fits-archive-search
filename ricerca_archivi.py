@@ -60,7 +60,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.9"
+VERSIONE = "1.10"
 # lista condivisa con Atlante Celeste: oggetti da cercare con calma
 FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
@@ -69,6 +69,7 @@ CARTELLA_RICERCHE = "_ricerche_archivi"
 RAGGIO_PREDEFINITO_ARCMIN = 1.0      # raggio del cono di ricerca
 MAX_RISULTATI_ARCHIVIO = 2000        # righe massime chieste a ogni archivio
 TIMEOUT_RETE = 120                   # secondi
+LIMITE_ARCHIVIO = 180                # secondi massimi di attesa per ogni archivio (dalla 1.10)
 
 ZOOM_PREDEFINITO = 1.0 if sys.platform == "win32" else 1.4
 ZOOM_MIN, ZOOM_MAX, ZOOM_PASSO = 0.8, 2.6, 0.1
@@ -497,6 +498,49 @@ def _sia_irsa(ra, dec, raggio_deg, collezione, log, etichetta):
         log(f"{etichetta}: nessuna risposta ({type(e).__name__}), nuovo tentativo tra 5 s...")
         time.sleep(5)
         return pyvo.dal.SIA2Service(URL_IRSA_SIA).search(**argomenti).to_table()
+
+
+def interroga_archivi(funzioni, ra, dec, raggio, livelli, log, ferma=None, limite=LIMITE_ARCHIVIO,
+                      avviso_ogni=30):
+    """Interroga gli archivi in parallelo, ognuno nel suo thread, e restituisce
+    (chiave, risultati o eccezione) man mano che arrivano. Chi non risponde entro
+    `limite` secondi riceve TimeoutError: la ricerca finisce lo stesso con gli
+    altri archivi (prima un archivio bloccato, es. Euclid, fermava tutto).
+    I thread sono 'daemon': un archivio bloccato non impedisce di chiudere il programma."""
+    coda = queue.Queue()
+
+    def esegui(k, f):
+        try:
+            coda.put((k, f(ra, dec, raggio, livelli, log)))
+        except Exception as e:
+            coda.put((k, e))
+
+    for k, f in funzioni.items():
+        threading.Thread(target=esegui, args=(k, f), daemon=True).start()
+    attesi = set(funzioni)
+    inizio = time.time()
+    prossimo_avviso = avviso_ogni
+    while attesi:
+        if ferma is not None and ferma.is_set():
+            for k in sorted(attesi):
+                yield k, InterruptedError("ricerca interrotta")
+            return
+        try:
+            k, ris = coda.get(timeout=0.5)
+        except queue.Empty:
+            trascorso = time.time() - inizio
+            if trascorso >= limite:
+                for k in sorted(attesi):
+                    yield k, TimeoutError(f"nessuna risposta in {limite:.0f} s")
+                return
+            if trascorso >= prossimo_avviso:
+                prossimo_avviso += avviso_ogni
+                log(f"Aspetto ancora: {', '.join(sorted(attesi))} ({trascorso:.0f} s; "
+                    f"al massimo {limite:.0f} s, oppure «Interrompi»)")
+            continue
+        if k in attesi:
+            attesi.discard(k)
+            yield k, ris
 
 
 def livello_ammesso(valore, livelli):
@@ -1634,17 +1678,6 @@ def controlla_contenuto(percorso, nome):
     raise ContenutoSbagliato(f"il server ha mandato {n} byte invece del file: «{testo}»")
 
 
-def prova_url_fits(url, timeout=30):
-    """Legge i primi byte di un indirizzo: True se è davvero un FITS (o .fits.gz)."""
-    req = urllib.request.Request(url, headers={**INTESTAZIONI_HTTP, "Range": "bytes=0-79"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            inizio = r.read(80)
-    except Exception:
-        return False
-    return inizio.startswith(b"SIMPLE") or inizio.startswith(b"\x1f\x8b")
-
-
 def prova_url(url, timeout=30):
     """Legge i primi byte di un indirizzo. Restituisce (è un FITS?, descrizione breve
     della risposta) - la descrizione serve alla diagnostica."""
@@ -1873,7 +1906,7 @@ class App(tk.Tk):
             self.iconphoto(True, self._icona)                 # vale anche per la finestra dei mosaici
         except (tk.TclError, OSError):
             pass
-        self.title(NOME_PROGRAMMA)
+        self.title(f"{NOME_PROGRAMMA} {VERSIONE}")
         self.geometry("1366x800")
         self.minsize(900, 560)
         try:
@@ -2258,20 +2291,29 @@ class App(tk.Tk):
                     ra, dec = coordinate
                 cart = nome_cartella_oggetto(nome_visibile) if nome else f"RA{ra:07.3f}_DEC{dec:+07.3f}"
                 self.coda.put(("oggetto", {"nome": nome_visibile or cart, "cartella": cart, "ra": ra, "dec": dec}))
-                stati = {}
-                with ThreadPoolExecutor(max_workers=len(archivi)) as ex:
-                    futuri = {ex.submit(FUNZIONI_ARCHIVI[k], ra, dec, raggio, livelli,
-                                        lambda m: self.coda.put(("log", m))): k for k in archivi}
-                    for fut in as_completed(futuri):
-                        k = futuri[fut]
+                stati = {k: "..." for k in archivi}
+                self.coda.put(("stati", dict(stati)))
+                log = lambda m: self.coda.put(("log", m))
+                for k, ris in interroga_archivi({k: FUNZIONI_ARCHIVI[k] for k in archivi}, ra, dec, raggio,
+                                                livelli, log, self.ferma):
+                    if isinstance(ris, TimeoutError):
+                        stati[k] = "nessuna risposta"
+                        log(f"{k}: {ris}. La ricerca continua senza; se capita spesso, togli la spunta "
+                            f"a questo archivio.")
+                    elif isinstance(ris, InterruptedError):
+                        stati[k] = "interrotto"
+                    elif isinstance(ris, Exception):
+                        stati[k] = "errore"
+                        log(f"{k}: ERRORE {type(ris).__name__}: {ris}")
+                    else:
                         try:
-                            ris = completa_verifica(fut.result(), ra, dec)
+                            ris = completa_verifica(ris, ra, dec)
                             stati[k] = f"{len(ris)} file"
                             self.coda.put(("risultati", ris))
                         except Exception as e:
                             stati[k] = "errore"
-                            self.coda.put(("log", f"{k}: ERRORE {type(e).__name__}: {e}"))
-                        self.coda.put(("stati", dict(stati)))
+                            log(f"{k}: ERRORE {type(e).__name__}: {e}")
+                    self.coda.put(("stati", dict(stati)))
                 self.coda.put(("fine_ricerca", None))
             except Exception as e:
                 self.coda.put(("errore", f"{type(e).__name__}: {e}"))
@@ -2769,6 +2811,15 @@ def autotest():
         verifica(r2 is not None and abs(r2[0] - 14.77) < 0.05, "catalogo incluso: NGC 346")
         r3 = cerca_catalogo_incluso("Eagle Nebula")
         verifica(r3 is not None and abs(r3[0] - 274.7) < 0.1, "catalogo incluso: nome comune 'Eagle Nebula'")
+        def _lento(*a):
+            time.sleep(30)
+            return []
+        t0 = time.time()
+        esiti = dict(interroga_archivi({"veloce": lambda *a: [1, 2], "lento": _lento, "rotto": lambda *a: 1 / 0},
+                                       0, 0, 0.01, [3], lambda m: None, limite=2, avviso_ogni=1))
+        verifica(esiti["veloce"] == [1, 2] and isinstance(esiti["lento"], TimeoutError)
+                 and isinstance(esiti["rotto"], ZeroDivisionError) and time.time() - t0 < 5,
+                 f"archivio bloccato: la ricerca finisce lo stesso ({time.time() - t0:.1f} s)")
         icona = percorso_dati(FILE_ICONA)
         verifica(icona.exists() and icona.read_bytes()[:4] == b"\x89PNG", "icona del programma inclusa")
         for n in ("Pillars of Creation", "pilastri della creazione", "Nebulosa di Orione", "Cosmic Cliffs"):
@@ -3007,6 +3058,9 @@ def main():
             sys.stdout = sys.stderr = log
         except OSError:
             sys.stdout = sys.stderr = open(os.devnull, "w")
+    import socket
+    socket.setdefaulttimeout(TIMEOUT_RETE)     # nessuna connessione resta appesa per sempre
+    print(f"{NOME_PROGRAMMA} {VERSIONE} - eseguibile: {sys.executable if getattr(sys, 'frozen', False) else __file__}")
     if sys.platform == "win32":
         try:
             import ctypes

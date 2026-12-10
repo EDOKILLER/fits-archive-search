@@ -75,26 +75,52 @@ gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 cp dist/RicercaArchiviFITS "$DEST/RicercaArchiviFITS"
 chmod +x "$DEST/RicercaArchiviFITS"
 
-cat > "$HOME/.local/share/applications/ricerca-archivi-fits.desktop" <<EOF
+# Tk dichiara la classe della finestra come "Ricercaarchivifits" (solo la prima maiuscola): StartupWMClass
+# deve essere scritto così, altrimenti la barra di Ubuntu mostra un ingranaggio (visto con
+# xwininfo -root -tree il 9/11). Tolgo il collegamento col nome vecchio per non avere doppioni.
+SCRIVANIA="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Scrivania")"
+rm -f "$HOME/.local/share/applications/ricerca-archivi-fits.desktop" "$SCRIVANIA/ricerca-archivi-fits.desktop"
+
+cat > "$HOME/.local/share/applications/RicercaArchiviFITS.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Ricerca archivi FITS
 Comment=Cerca e scarica immagini FITS dagli archivi dei telescopi
 Exec=$DEST/RicercaArchiviFITS
 Icon=$HOME/.local/share/icons/hicolor/512x512/apps/ricerca-archivi-fits.png
-StartupWMClass=RicercaArchiviFITS
+StartupWMClass=Ricercaarchivifits
 Terminal=false
 Categories=Science;Astronomy;Education;
 EOF
-chmod +x "$HOME/.local/share/applications/ricerca-archivi-fits.desktop"
+chmod +x "$HOME/.local/share/applications/RicercaArchiviFITS.desktop"
+update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
 
 # Copia anche sulla Scrivania (cartella Desktop o Scrivania, a seconda della lingua)
-SCRIVANIA="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Scrivania")"
 if [ -d "$SCRIVANIA" ]; then
-    cp "$HOME/.local/share/applications/ricerca-archivi-fits.desktop" "$SCRIVANIA/"
-    chmod +x "$SCRIVANIA/ricerca-archivi-fits.desktop"
-    gio set "$SCRIVANIA/ricerca-archivi-fits.desktop" metadata::trusted true 2>/dev/null || true
+    cp "$HOME/.local/share/applications/RicercaArchiviFITS.desktop" "$SCRIVANIA/"
+    chmod +x "$SCRIVANIA/RicercaArchiviFITS.desktop"
+    gio set "$SCRIVANIA/RicercaArchiviFITS.desktop" metadata::trusted true 2>/dev/null || true
 fi
+
+# Atlante Celeste, Atomo Celeste e Via Lattea 3D aprono Ricerca archivi dal percorso salvato nelle loro
+# impostazioni: se punta a una versione vecchia, lo porto a quella appena installata.
+python3 - "$DEST/RicercaArchiviFITS" <<'PYEOF' || true
+import json, sys
+from pathlib import Path
+nuovo = sys.argv[1]
+for f in sorted(Path.home().glob(".*.json")):
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except Exception:
+        continue
+    if not isinstance(d, dict):
+        continue
+    v = d.get("programma_ricerca")
+    if v and v != nuovo and Path(v).name.lower().startswith(("ricercaarchivifits", "ricerca_archivi")):
+        d["programma_ricerca"] = nuovo
+        f.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"  {f.name}: Ricerca archivi ora apre {nuovo} (prima: {v})")
+PYEOF
 
 # Pulizia dei file della compilazione (l'eseguibile resta in dist/ e in ~/.local/bin)
 rm -rf .venv-build build RicercaArchiviFITS.spec
@@ -105,3 +131,4 @@ echo "  Eseguibile:  $DEST/RicercaArchiviFITS   (copia anche in $(pwd)/dist/)"
 echo "  Avvio:       cerca 'Ricerca archivi FITS' nel menu delle applicazioni,"
 echo "               oppure doppio clic sull'icona sulla Scrivania"
 echo "               (la prima volta: tasto destro -> 'Consenti avvio')."
+echo "  Il titolo della finestra mostra la versione: deve dire 'Ricerca archivi FITS $(grep -m1 '^VERSIONE' ricerca_archivi.py | cut -d'"' -f2)'."

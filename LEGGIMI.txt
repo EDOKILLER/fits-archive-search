@@ -1,4 +1,4 @@
-RICERCA ARCHIVI FITS 1.9 - cerca e scarica immagini dei telescopi
+RICERCA ARCHIVI FITS 1.10 - cerca e scarica immagini dei telescopi
 =================================================================
 © 2026 Edoardo Battistel
 
@@ -13,7 +13,7 @@ Contenuto di questa cartella
 Creare l'eseguibile (una volta per sistema operativo)
 ----------------------------------------------------
 UBUNTU, nel terminale:
-    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.9
+    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.10
     bash crea_eseguibile_ubuntu.sh
 WINDOWS 11: installa Python da python.org ("Add python.exe to PATH"),
     poi doppio clic su crea_eseguibile_windows.bat
@@ -53,6 +53,18 @@ Come si usa
    Dopo il download diventa "sì ✓" se confermato dal WCS del file.
 4) Spunta i file (clic sulla riga o barra spaziatrice) e "Scarica selezionati".
    Clic sul titolo di una colonna = ordina.
+
+Novità della 1.10
+  - Un archivio che non risponde (es. Euclid su IRSA) non blocca più la
+    ricerca: dopo 3 minuti viene segnato "nessuna risposta" e si vedono i
+    risultati degli altri. Ogni 30 s il registro dice chi si sta ancora
+    aspettando; "Interrompi" funziona anche durante l'attesa. Nessuna
+    connessione resta appesa per più di 2 minuti senza dati.
+  - Il titolo della finestra mostra la versione (es. "Ricerca archivi FITS 1.10").
+  - Icona nella barra di Ubuntu: il collegamento ora si chiama
+    RicercaArchiviFITS.desktop, come la finestra. Lo script aggiorna anche il
+    percorso salvato da Atlante Celeste / Atomo Celeste / Via Lattea 3D, se
+    puntava a una versione vecchia (senza icona: compariva l'ingranaggio).
 
 Novità della 1.9
   Icona propria: una lente d'ingrandimento che inquadra una nebulosa, davanti a
