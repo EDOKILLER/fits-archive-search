@@ -17,7 +17,9 @@ Programma con finestra (Ubuntu e Windows 11). Dato il nome di un oggetto
          <cartella dati>/<TELESCOPIO>/<OGGETTO>/
      (le sottocartelle vengono create se mancano) e, dopo il download,
      il programma verifica con il WCS del file che l'oggetto sia nel campo;
-  4) solo se lo chiedi (pulsanti / opzione), salva:
+  4) «Mosaici consigliati» (dalla 1.4): mosaici HLSP di livello 4 di Hubble e
+     JWST con tre filtri pronti per un'immagine a colori con AutoAstroPipe;
+  5) solo se lo chiedi (pulsanti / opzione), salva:
          la tabella completa in CSV, nel percorso che scegli;
          gli script scarica_<data>.sh (Ubuntu) e .bat (Windows) in
          <cartella dati>/_ricerche_archivi/<OGGETTO>/, rieseguibili:
@@ -25,7 +27,8 @@ Programma con finestra (Ubuntu e Windows 11). Dato il nome di un oggetto
 
 Opzioni da riga di comando:
   --autotest     prove senza rete (parser, impronte, script), poi esce
-  --diagnostica  interroga ogni archivio per NGC 346 e scrive cosa trova
+  --diagnostica  interroga ogni archivio per NGC 346 e prova le ricette dei mosaici
+  --diagnostica-mosaici   prova solo le ricette dei mosaici consigliati
 """
 
 import csv
@@ -56,7 +59,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.3"
+VERSIONE = "1.4"
 # lista condivisa con Atlante Celeste: oggetti da cercare con calma
 FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
@@ -677,7 +680,7 @@ def completa_verifica(risultati, ra, dec):
 # RISOLUZIONE DEI NOMI: da nome, nome comune (anche italiano) o link di Wikipedia
 # alle coordinate. Più fonti in fila: se una non risponde si passa alla successiva.
 # =============================================================================
-INTESTAZIONI_HTTP = {"User-Agent": "RicercaArchiviFITS/1.3 (programma di astronomia amatoriale)"}
+INTESTAZIONI_HTTP = {"User-Agent": f"RicercaArchiviFITS/{VERSIONE} (programma di astronomia amatoriale)"}
 TIMEOUT_NOMI = 12                    # secondi per ogni servizio di risoluzione dei nomi
 FILE_OPENNGC = "openngc_compatto.csv"
 URL_SESAME = ["https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/SNV?",
@@ -1150,6 +1153,331 @@ def verifica_wcs(percorso, ra, dec):
 
 
 # =============================================================================
+# MOSAICI HLSP CONSIGLIATI (novità della 1.4)
+# Mosaici di livello 4 (High Level Science Products) preparati dai gruppi di
+# ricerca: tanti oggetti in un campo, tre filtri per un'immagine a colori con
+# AutoAstroPipe. Su MAST si cercano per "provenance name" (es. FRONTIER).
+# =============================================================================
+CARTELLA_MOSAICI = "MOSAICI_HLSP"       # <cartella dati>/MOSAICI_HLSP/Mosaico_<nome>/
+RAGGIO_MOSAICO_DEG = 0.02               # cono di ricerca attorno al centro del campo
+MAX_OSSERVAZIONI_MOSAICO = 500
+
+SCALE_HST = ["60mas", "30mas"]
+SCALE_JWST = ["40mas", "20mas", "30mas"]
+
+
+def _parte(provenienze, telescopio, filtri, scale=(), preferisci=()):
+    """Una parte di una ricetta: da quale HLSP prendere quali filtri."""
+    if isinstance(provenienze, str):
+        provenienze = [provenienze]
+    return {"provenienze": list(provenienze), "telescopio": telescopio,
+            "filtri": [f.lower() for f in filtri], "scale": list(scale), "preferisci": list(preferisci)}
+
+
+def _ricetta(gruppo, nome, cosa, ra, dec, parti, raggio=RAGGIO_MOSAICO_DEG, nota=""):
+    return {"gruppo": gruppo, "nome": nome, "cosa": cosa, "ra": ra, "dec": dec,
+            "raggio": raggio, "parti": parti, "nota": nota}
+
+
+_HFF = ["hlsp_frontier", "FRONTIER", "HFF"]
+_GLASS = ["GLASS-JWST", "GLASS-JWST-ERS", "GLASS"]
+_LEGUS = ["hlsp_legus", "LEGUS"]
+_PH_JWST = ["PHANGS-JWST"]
+_F_HFF = ["F435W", "F606W", "F814W"]
+_F_LEGUS = ["F435W|F438W", "F555W", "F814W"]       # «|» = vanno bene entrambi (ACS o WFC3)
+_F_PH_MIRI = ["F770W", "F1130W", "F2100W"]
+SOGLIA_SENZA_SPUNTA = 4 * 1024**3                    # file più grandi: elencati ma non spuntati
+
+# Nomi dei progetti (provenance) verificati dalla diagnostica dell'8/11/2026 dalla rete di Edoardo:
+# FRONTIER si chiama «hlsp_frontier»; HLF, PHANGS-HST e UNCOVER non hanno osservazioni su MAST
+# (sostituiti da CANDELS, LEGUS e GLASS-JWST).
+RICETTE_MOSAICI = [
+    # ---------------------------------------------------------------- Hubble
+    _ricetta("Hubble", "HFF Abell 2744", "Ammasso di Pandora: galassie e archi gravitazionali", 3.5875, -30.3972,
+             [_parte(_HFF, "HST", _F_HFF, SCALE_HST, ["clu"])]),
+    _ricetta("Hubble", "HFF MACS J0416", "Ammasso con tanti archi di lente gravitazionale", 64.0381, -24.0675,
+             [_parte(_HFF, "HST", _F_HFF, SCALE_HST, ["clu"])]),
+    _ricetta("Hubble", "HFF MACS J1149", "Ammasso della supernova Refsdal, vista quattro volte", 177.3988, 22.3985,
+             [_parte(_HFF, "HST", _F_HFF, SCALE_HST, ["clu"])]),
+    _ricetta("Hubble", "XDF", "eXtreme Deep Field: migliaia di galassie lontanissime", 53.1625, -27.7914,
+             [_parte("XDF", "HST", ["F435W", "F606W", "F850LP"], SCALE_HST)]),
+    _ricetta("Hubble", "CANDELS GOODS-S", "Campo profondo GOODS Sud, dal visibile all'infrarosso", 53.122, -27.805,
+             [_parte(["hlsp_candels", "CANDELS"], "HST", ["F606W", "F814W", "F160W"], SCALE_HST, ["gs", "goods-s"])]),
+    _ricetta("Hubble", "LEGUS NGC 628", "Galassia a spirale M 74 vista di faccia, ammassi stellari", 24.174, 15.784,
+             [_parte(_LEGUS, "HST", _F_LEGUS, (), ["ngc628", "ngc0628"])]),
+    _ricetta("Hubble", "LEGUS NGC 1566", "Spirale con nucleo attivo, bracci molto netti", 65.002, -54.938,
+             [_parte(_LEGUS, "HST", _F_LEGUS, (), ["ngc1566"])]),
+    # ---------------------------------------------------------------- JWST
+    _ricetta("JWST", "GLASS-JWST Abell 2744", "L'ammasso di Pandora nell'infrarosso (file da ~2 GB)", 3.5875, -30.3972,
+             [_parte(_GLASS, "JWST", ["F115W", "F200W", "F444W"], SCALE_JWST)]),
+    _ricetta("JWST", "PHANGS-JWST NGC 628", "Polveri e gas di M 74 nel medio infrarosso (MIRI)", 24.174, 15.784,
+             [_parte(_PH_JWST, "JWST", _F_PH_MIRI, (), ["ngc628", "ngc0628"])]),
+    _ricetta("JWST", "PHANGS-JWST NGC 1566", "Filamenti di polvere nel medio infrarosso (MIRI)", 65.002, -54.938,
+             [_parte(_PH_JWST, "JWST", _F_PH_MIRI, (), ["ngc1566"])]),
+    _ricetta("JWST", "CEERS", "Campo profondo nell'Orsa Maggiore (file da ~1,2 GB)", 214.86, 52.88,
+             [_parte("CEERS", "JWST", ["F115W", "F200W", "F444W"], SCALE_JWST)], raggio=0.15),
+    _ricetta("JWST", "JADES GOODS-S", "Il campo più profondo di JWST (file da ~10 GB, non spuntati)", 53.16, -27.80,
+             [_parte("JADES", "JWST", ["F090W", "F200W", "F444W"], SCALE_JWST)]),
+    # ---------------------------------------------------------------- insieme
+    _ricetta("Hubble + JWST", "Abell 2744 Hubble + JWST", "Blu e verde da Hubble, rosso da JWST", 3.5875, -30.3972,
+             [_parte(_HFF, "HST", ["F435W", "F814W"], SCALE_HST, ["clu"]),
+              _parte(_GLASS, "JWST", ["F444W"], SCALE_JWST)],
+             nota="Scale diverse: AutoAstroPipe riproietta tutto sulla stessa griglia."),
+    # ---------------------------------------------------------------- Roman
+    _ricetta("Roman", "Roman: dati pubblici", "Immagini di Roman su MAST (formato ASDF, non FITS)", None, None,
+             [], nota="Elencate senza spunta."),
+]
+
+AVVERTENZE_MOSAICI = (
+    "• Alcuni mosaici sono enormi: GLASS ~2 GB e CEERS ~1,2 GB per filtro, JADES ~10 GB per filtro. "
+    "I file oltre 4 GB vengono elencati senza spunta: spuntali tu se hai spazio e tempo. "
+    "Per Hubble il programma sceglie prima 60 mas; in AutoAstroPipe si può ridurre la griglia.\n"
+    "• I filtri ultravioletti di LEGUS (F275W, F336W) sono rumorosi: per i colori si usano F435W/F438W·F555W·F814W.\n"
+    "• Livello 4 = prodotti dei gruppi di ricerca: più curati ma con nomi e formati meno uniformi. "
+    "Se manca un filtro il registro lo dice.\n"
+    "• Roman: le immagini sono in formato ASDF, che AutoAstroPipe per ora non legge.\n"
+    "• I file finiscono in <cartella dati>/MOSAICI_HLSP/Mosaico_<nome>/: è la cartella da aprire con AutoAstroPipe."
+)
+
+ESCLUSI_MOSAICO = {"wht", "exp", "rms", "err", "ctx", "seg", "bkg", "psf", "var", "mask", "cat", "weight",
+                   "flag", "unc", "ivm", "cov", "model", "resid"}
+POSITIVI_MOSAICO = ("drz", "drc", "sci", "i2d", "img")
+_STRUMENTI_RE = re.compile(r"acswfc|acs|wfc3|uvis|wfpc2|nircam|niriss|miri|wfc|ir")
+
+
+def filtri_bgr(ricetta):
+    """'F435W · F606W · F814W' (dal blu al rosso)."""
+    fl = [f.upper().replace("|", "/") for p in ricetta["parti"] for f in p["filtri"]]
+    return " · ".join(fl) if fl else "—"
+
+
+def _base_nome(nome):
+    n = str(nome).lower()
+    for est in (".fits.gz", ".fits", ".fit.gz", ".fit"):
+        if n.endswith(est):
+            return n[: -len(est)]
+    return None
+
+
+def _trova_parola(parola, testo):
+    return re.search(r"(?<![a-z0-9])" + re.escape(parola) + r"(?![a-z0-9])", testo) is not None
+
+
+def file_mosaico_valido(nome):
+    """True se il nome è un'immagine FITS di scienza (non pesi, errori, maschere...)."""
+    base = _base_nome(nome)
+    if base is None:
+        return False
+    pezzi = base.split("_")[-1].split("-")
+    if pezzi[-1] in ESCLUSI_MOSAICO:
+        return False
+    if pezzi[-1] in POSITIVI_MOSAICO:
+        return True          # es. PHANGS «exp-drc-sci»: conta l'ultima parola
+    return not any(t in ESCLUSI_MOSAICO for t in re.split(r"[_\-.]", base))
+
+
+def _versione(base):
+    m = re.findall(r"(?<![a-z])(?:v|dr)(\d+(?:[p.]\d+)*)", base)
+    if not m:
+        return ()
+    return tuple(int(x) for x in re.split(r"[p.]", m[-1]) if x.isdigit())
+
+
+def _punteggio(base, scale, preferisci):
+    """Più piccolo = migliore: scala nell'ordine della ricetta, parole preferite,
+    tipo drz/drc/sci/i2d, versione più recente, nome più corto."""
+    rs = len(scale)
+    for k, s in enumerate(scale):
+        if re.search(r"(?<!\d)" + re.escape(s.lower()), base):
+            rs = k
+            break
+    pref = 0 if not preferisci or any(p.lower() in base for p in preferisci) else 1
+    tipo = 0 if any(_trova_parola(p, base) for p in POSITIVI_MOSAICO) else 1
+    ver = tuple(-x for x in _versione(base))
+    return (rs, pref, tipo, ver, len(base))
+
+
+def _chiave_gruppo(base, filtri):
+    """Nome senza filtro, strumento, scala e versione: file con la stessa chiave
+    appartengono allo stesso campo (utile se ci sono più puntamenti, es. CEERS)."""
+    k = base
+    for f in (a for spec in filtri for a in spec.split("|")):
+        k = re.sub(r"(?<![a-z0-9])" + re.escape(f) + r"(?![a-z0-9])", "{F}", k)
+    k = re.sub(r"(?<!\d)\d+mas", "", k)
+    k = re.sub(r"(?<![a-z])(?:v|dr)\d+(?:[p.]\d+)*", "", k)
+    return _STRUMENTI_RE.sub("", k)
+
+
+def scegli_file(prodotti, filtri, scale=(), preferisci=()):
+    """prodotti: lista di dict con almeno 'nome' (e di solito 'uri', 'size').
+    Un filtro può avere alternative separate da «|» (es. "f435w|f438w").
+    Restituisce {filtro: prodotto scelto o None}. Funziona senza rete."""
+    filtri = [f.lower() for f in filtri]
+    candidati = {f: [] for f in filtri}
+    for p in prodotti:
+        if not file_mosaico_valido(p.get("nome", "")):
+            continue
+        base = _base_nome(p["nome"])
+        for f in filtri:
+            if any(_trova_parola(a, base) for a in f.split("|")):
+                candidati[f].append((_punteggio(base, scale, preferisci), base, p))
+    # campo (gruppo) che ha più filtri, poi quello col file migliore
+    gruppi = {}
+    for f, lista in candidati.items():
+        for punt, base, p in lista:
+            g = gruppi.setdefault(_chiave_gruppo(base, filtri), {"filtri": set(), "migliore": punt})
+            g["filtri"].add(f)
+            g["migliore"] = min(g["migliore"], punt)
+    scelto_gruppo = min(gruppi, key=lambda k: (-len(gruppi[k]["filtri"]), gruppi[k]["migliore"])) if gruppi else None
+    scelti = {}
+    for f, lista in candidati.items():
+        if not lista:
+            scelti[f] = None
+            continue
+        nel_gruppo = [c for c in lista if _chiave_gruppo(c[1], filtri) == scelto_gruppo]
+        scelti[f] = min(nel_gruppo or lista, key=lambda c: c[0])[2]
+    return scelti
+
+
+def _prodotti_da_tabella(tab):
+    out = []
+    for p in tab:
+        uri = _val(p, "dataURI")
+        nome = _val(p, "productFilename") or (str(uri).split("/")[-1] if uri else None)
+        if not nome or not uri:
+            continue
+        out.append({"nome": str(nome), "uri": str(uri), "size": _val(p, "size"),
+                    "obsid": str(_val(p, "obsID", "parent_obsid", predefinito=""))})
+    return out
+
+
+def provenienze_vicine(ra, dec, raggio_deg):
+    """Nomi degli HLSP che coprono un punto (per la diagnostica e come ripiego)."""
+    from astropy.coordinates import SkyCoord
+    import astropy.units as u
+    from astroquery.mast import Observations
+    obs = Observations.query_criteria(coordinates=SkyCoord(ra * u.deg, dec * u.deg), radius=f"{raggio_deg} deg",
+                                      obs_collection="HLSP")
+    conteggio = {}
+    for r in obs:
+        n = str(_val(r, "provenance_name", predefinito="?"))
+        conteggio[n] = conteggio.get(n, 0) + 1
+    return obs, conteggio
+
+
+def _osservazioni_parte(parte, coord, raggio_deg, log, cache):
+    from astroquery.mast import Observations
+    for prov in parte["provenienze"]:
+        obs = Observations.query_criteria(provenance_name=prov, coordinates=coord, radius=f"{raggio_deg} deg")
+        if len(obs):
+            log(f"  {prov}: {len(obs)} osservazioni HLSP nel campo")
+            return obs, prov
+    # ripiego: tutti gli HLSP del campo, tenendo quelli col nome simile
+    if "hlsp" not in cache:
+        cache["hlsp"] = provenienze_vicine(coord.ra.deg, coord.dec.deg, raggio_deg)
+    obs, conteggio = cache["hlsp"]
+    chiavi = [re.sub(r"[^a-z0-9]", "", p.lower()) for p in parte["provenienze"]]
+    tieni = [any(c and c in re.sub(r"[^a-z0-9]", "", str(_val(r, "provenance_name", predefinito="")).lower())
+                 for c in chiavi) for r in obs]
+    if len(obs) and any(tieni):
+        obs = obs[np.array(tieni, dtype=bool)]
+        prov = str(_val(obs[0], "provenance_name"))
+        log(f"  {parte['provenienze'][0]}: trovato col nome «{prov}» ({len(obs)} osservazioni)")
+        return obs, prov
+    log(f"  {parte['provenienze'][0]}: nessuna osservazione. HLSP presenti qui: "
+        + (", ".join(f"{k} ({v})" for k, v in sorted(conteggio.items())) or "nessuno"))
+    return None, parte["provenienze"][0]
+
+
+def trova_file_ricetta(ricetta, log=print):
+    """Interroga MAST per una ricetta. Restituisce (righe per la tabella, filtri mancanti)."""
+    if ricetta["ra"] is None:
+        return trova_file_roman(log)
+    from astropy.coordinates import SkyCoord
+    import astropy.units as u
+    from astroquery.mast import Observations
+    coord = SkyCoord(ricetta["ra"] * u.deg, ricetta["dec"] * u.deg)
+    righe, mancanti, cache = [], [], {}
+    for parte in ricetta["parti"]:
+        log(f"MAST: {ricetta['nome']}, {parte['telescopio']} {' '.join(f.upper() for f in parte['filtri'])}...")
+        obs, prov = _osservazioni_parte(parte, coord, ricetta["raggio"], log, cache)
+        if obs is None:
+            mancanti.extend(f.upper() for f in parte["filtri"])
+            continue
+        if len(obs) > MAX_OSSERVAZIONI_MOSAICO:
+            obs = obs[:MAX_OSSERVAZIONI_MOSAICO]
+        strumenti = {str(_val(r, "obsid")): str(_val(r, "instrument_name", predefinito="")) for r in obs}
+        ids = list(strumenti)
+        blocchi = [ids[i:i + 50] for i in range(0, len(ids), 50)]
+        prodotti = []
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for fut in as_completed([ex.submit(Observations.get_product_list, b) for b in blocchi]):
+                try:
+                    prodotti.extend(_prodotti_da_tabella(fut.result()))
+                except Exception as e:
+                    log(f"  elenco dei file non disponibile per un blocco ({e})")
+        log(f"  {len(prodotti)} file nell'elenco, scelgo un mosaico per filtro")
+        scelti = scegli_file(prodotti, parte["filtri"], parte["scale"], parte["preferisci"])
+        for spec, p in scelti.items():
+            if p is None:
+                mancanti.append(spec.upper().replace("|", "/"))
+                log(f"  manca {spec.upper().replace('|', '/')} in {prov}")
+                continue
+            base = _base_nome(p["nome"])
+            f = next((a for a in spec.split("|") if _trova_parola(a, base)), spec.split("|")[0])
+            dim = int(p["size"]) if p.get("size") is not None else None
+            spunta = not (dim and dim > SOGLIA_SENZA_SPUNTA)
+            righe.append(_risultato(
+                archivio="MAST", telescopio=parte["telescopio"], cartella_telescopio=CARTELLA_MOSAICI,
+                tipo="Spaziale", strumento=strumenti.get(p["obsid"], "") or prov, filtro=f.upper(), livello="4",
+                dimensione=dim, ra_centro=ricetta["ra"], dec_centro=ricetta["dec"], target=prov,
+                id_oss=p["obsid"], nome_file=nome_file_sicuro(p["nome"]), contiene=True, distanza=0.0,
+                selezionato=spunta, url=URL_MAST_DOWNLOAD + urllib.parse.quote(p["uri"], safe=":/")))
+            log(f"  {f.upper()}: {p['nome']} ({formatta_dimensione(dim)})")
+            if not spunta:
+                log(f"  attenzione: {p['nome']} supera 4 GB: elencato senza spunta")
+            elif dim and dim > 2 * 1024**3:
+                log(f"  attenzione: {p['nome']} supera 2 GB")
+    return righe, mancanti
+
+
+def trova_file_roman(log=print):
+    """Immagini pubbliche di Roman su MAST (livello 3-4): elencate senza spunta."""
+    from astroquery.mast import Observations
+    log("MAST: immagini pubbliche di Roman (livelli 3 e 4)...")
+    try:
+        n = Observations.query_criteria_count(obs_collection="ROMAN", dataproduct_type="image", calib_level=[3, 4])
+    except Exception as e:
+        log(f"  Roman: MAST non ha ancora la collezione o non risponde ({type(e).__name__}: {str(e)[:120]})")
+        return [], []
+    if not n:
+        log("  Roman: nessun dato pubblico per ora (il telescopio è in collaudo). Riprova fra qualche mese.")
+        return [], []
+    obs = Observations.query_criteria(obs_collection="ROMAN", dataproduct_type="image", calib_level=[3, 4])
+    obs = obs[:MAX_RISULTATI_ARCHIVIO]
+    righe = []
+    for r in obs:
+        uri = _val(r, "dataURL")
+        if not uri or str(_val(r, "dataRights", predefinito="PUBLIC")).upper() != "PUBLIC":
+            continue
+        righe.append(_risultato(
+            archivio="MAST", telescopio="Roman", cartella_telescopio="ROMAN", tipo="Spaziale",
+            strumento=str(_val(r, "instrument_name", predefinito="")), filtro=str(_val(r, "filters", predefinito="")),
+            livello=str(_val(r, "calib_level", predefinito="")), ra_centro=_val(r, "s_ra"), dec_centro=_val(r, "s_dec"),
+            data=mjd_in_data(_val(r, "t_min")), id_oss=str(_val(r, "obs_id", predefinito="")),
+            target=str(_val(r, "target_name", predefinito="")), nome_file=nome_file_sicuro(str(uri).split("/")[-1]),
+            selezionato=False, url=URL_MAST_DOWNLOAD + urllib.parse.quote(str(uri), safe=":/")))
+    log(f"  Roman: {len(righe)} immagini pubbliche (al massimo {MAX_RISULTATI_ARCHIVIO}), elencate senza spunta")
+    if any(r["nome_file"].lower().endswith(".asdf") for r in righe):
+        log("  Roman: i file sono in formato ASDF, non FITS: AutoAstroPipe per ora non li legge")
+    return righe, []
+
+
+def nome_cartella_mosaico(ricetta):
+    return "Mosaico_" + nome_cartella_oggetto(ricetta["nome"].replace("+", " "))
+
+
+# =============================================================================
 # DOWNLOAD
 # =============================================================================
 def destinazione(base, r, cartella_oggetto):
@@ -1280,7 +1608,8 @@ def scrivi_csv(percorso, risultati, nome_oggetto, ra, dec, base, cartella_oggett
         for r in risultati:
             contiene = {True: "sì", False: "no", None: "?"}[r["contiene"]]
             w.writerow({
-                "oggetto": nome_oggetto, "ra_oggetto_deg": f"{ra:.6f}", "dec_oggetto_deg": f"{dec:.6f}",
+                "oggetto": nome_oggetto, "ra_oggetto_deg": f"{ra:.6f}" if ra is not None else "",
+                "dec_oggetto_deg": f"{dec:.6f}" if dec is not None else "",
                 "archivio": r["archivio"], "telescopio": r["telescopio"], "tipo": r["tipo"],
                 "strumento": r["strumento"], "filtro": r["filtro"], "livello": r["livello"],
                 "dimensione_MB": f"{r['dimensione'] / 1024**2:.2f}" if r["dimensione"] else "",
@@ -1464,6 +1793,9 @@ class App(tk.Tk):
         ttk.Spinbox(rc, from_=0.1, to=60, increment=0.5, textvariable=self.var_raggio, width=6).grid(row=0, column=5, padx=6)
         self.btn_cerca = ttk.Button(rc, text="🔍  Cerca", style="Grande.TButton", command=self._cerca)
         self.btn_cerca.grid(row=0, column=6, rowspan=2, sticky="nsew", padx=(12, 0))
+        self.btn_mosaici = ttk.Button(rc, text="🌌  Mosaici consigliati", style="Grande.TButton",
+                                      command=self._apri_mosaici)
+        self.btn_mosaici.grid(row=0, column=7, rowspan=2, sticky="nsew", padx=(8, 0))
         rc.columnconfigure(1, weight=1)
         rc.columnconfigure(3, weight=2)
 
@@ -1582,6 +1914,12 @@ class App(tk.Tk):
         n_sel = sum(1 for r in self.risultati if r["selezionato"])
         stato = tk.DISABLED if self.occupato else tk.NORMAL
         self.btn_cerca.configure(state=stato)
+        self.btn_mosaici.configure(state=stato)
+        if getattr(self, "btn_trova_mosaico", None) is not None:
+            try:
+                self.btn_trova_mosaico.configure(state=stato)
+            except tk.TclError:
+                self.btn_trova_mosaico = None
         self.btn_scarica.configure(state=tk.NORMAL if n_sel and not self.occupato else tk.DISABLED)
         self.btn_script.configure(state=tk.NORMAL if n_sel and not self.occupato else tk.DISABLED)
         self.btn_ferma.configure(state=tk.NORMAL if self.occupato else tk.DISABLED)
@@ -1737,8 +2075,8 @@ class App(tk.Tk):
                     self._scrivi_log(dato)
                 elif tipo == "oggetto":
                     self.oggetto = dato
-                    self.lbl_oggetto.configure(
-                        text=f"{dato['nome']}   {formatta_coordinate(dato['ra'], dato['dec'])}")
+                    coord = formatta_coordinate(dato['ra'], dato['dec']) if dato['ra'] is not None else ""
+                    self.lbl_oggetto.configure(text=f"{dato['nome']}   {coord}")
                     self._scrivi_log(f"Oggetto: {dato['nome']} -> cartella '{dato['cartella']}'")
                 elif tipo == "risultati":
                     self.risultati.extend(dato)
@@ -1749,6 +2087,8 @@ class App(tk.Tk):
                     self.lbl_archivi.configure(text="   ".join(f"{etich[k]}: {v}" for k, v in dato.items()))
                 elif tipo == "fine_ricerca":
                     self._fine_ricerca()
+                elif tipo == "fine_mosaico":
+                    self._fine_mosaico(*dato)
                 elif tipo == "progresso":
                     self._mostra_progresso(*dato)
                 elif tipo == "file_fatto":
@@ -1780,6 +2120,112 @@ class App(tk.Tk):
         else:
             self._scrivi_log(f"Trovati {n} file, di cui {n_dentro} contengono sicuramente l'oggetto. "
                              f"Per salvare la tabella usa '💾 Salva tabella CSV'.")
+        self._aggiorna_stato_pulsanti()
+
+    # -------------------------------------------------------------- mosaici consigliati
+    def _apri_mosaici(self):
+        fin = getattr(self, "fin_mosaici", None)
+        if fin is not None and fin.winfo_exists():
+            fin.deiconify()
+            fin.lift()
+            return
+        fin = tk.Toplevel(self)
+        self.fin_mosaici = fin
+        fin.title("Mosaici HLSP consigliati")
+        fin.protocol("WM_DELETE_WINDOW", fin.withdraw)
+        fin.geometry(f"{round(1100 * self.zoom / 1.4)}x{round(640 * self.zoom / 1.4)}")
+        fin.minsize(700, 420)
+        fr = ttk.Frame(fin, padding=10)
+        fr.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(fr, text="Mosaici pronti di Hubble e JWST (livello 4) con tre filtri dal blu al rosso",
+                  font=self.font_titolo).pack(fill=tk.X)
+        ttk.Label(fr, text="Scegli un mosaico e premi «Trova i file»: i file finiscono nella tabella, già spuntati; "
+                           "poi «Scarica selezionati».", wraplength=1400).pack(fill=tk.X, pady=(2, 6))
+        basso = ttk.Frame(fr)
+        basso.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+        ttk.Label(basso, text=AVVERTENZE_MOSAICI, justify=tk.LEFT, foreground="#444",
+                  wraplength=round(1000 * self.zoom)).pack(fill=tk.X, pady=(0, 8))
+        self.btn_trova_mosaico = ttk.Button(basso, text="🔭  Trova i file", style="Grande.TButton",
+                                            command=self._cerca_mosaico)
+        self.btn_trova_mosaico.pack(side=tk.LEFT)
+        ttk.Button(basso, text="Chiudi", command=fin.withdraw).pack(side=tk.LEFT, padx=8)
+        ft = ttk.Frame(fr)
+        ft.pack(fill=tk.BOTH, expand=True)
+        colonne = [("telescopio", "Telescopio", 13), ("mosaico", "Mosaico", 26), ("cosa", "Cosa si vede", 50),
+                   ("filtri", "Filtri B · G · R", 24)]
+        self.tab_mosaici = ttk.Treeview(ft, columns=[c[0] for c in colonne], show="headings", selectmode="browse")
+        larg = tkfont.nametofont("TkDefaultFont").measure("0")
+        for chiave, titolo, n in colonne:
+            self.tab_mosaici.heading(chiave, text=titolo)
+            self.tab_mosaici.column(chiave, width=n * larg, stretch=(chiave == "cosa"), anchor="w")
+        sb = ttk.Scrollbar(ft, orient=tk.VERTICAL, command=self.tab_mosaici.yview)
+        self.tab_mosaici.configure(yscrollcommand=sb.set)
+        self.tab_mosaici.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        for i, r in enumerate(RICETTE_MOSAICI):
+            cosa = r["cosa"] + (f"  ({r['nota']})" if r["nota"] else "")
+            self.tab_mosaici.insert("", tk.END, iid=str(i), values=(r["gruppo"], r["nome"], cosa, filtri_bgr(r)))
+        self.tab_mosaici.selection_set("0")
+        self.tab_mosaici.bind("<Double-1>", lambda e: self._cerca_mosaico())
+        self.tab_mosaici.bind("<Return>", lambda e: self._cerca_mosaico())
+        self.tab_mosaici.bind("<Button-4>", lambda e: self.tab_mosaici.yview_scroll(-3, "units"))
+        self.tab_mosaici.bind("<Button-5>", lambda e: self.tab_mosaici.yview_scroll(3, "units"))
+        self._aggiorna_stato_pulsanti()
+
+    def _cerca_mosaico(self):
+        if self.occupato:
+            return
+        sel = self.tab_mosaici.selection()
+        if not sel:
+            messagebox.showinfo("Mosaici", "Scegli un mosaico dall'elenco.", parent=self.fin_mosaici)
+            return
+        ricetta = RICETTE_MOSAICI[int(sel[0])]
+        self.cfg["cartella_dati"] = self.var_base.get()
+        salva_config(self.cfg)
+        self.risultati, self.visibili = [], []
+        self.tabella.delete(*self.tabella.get_children())
+        self.occupato = True
+        self.ferma.clear()
+        self._aggiorna_stato_pulsanti()
+        self.lbl_archivi.configure(text="")
+        self.lbl_oggetto.configure(text=f"Ricerca del mosaico {ricetta['nome']}...")
+        self.prog_tot.configure(mode="indeterminate")
+        self.prog_tot.start(12)
+        self.fin_mosaici.withdraw()
+
+        def lavoro():
+            try:
+                self.coda.put(("oggetto", {"nome": ricetta["nome"], "cartella": nome_cartella_mosaico(ricetta),
+                                           "ra": ricetta["ra"], "dec": ricetta["dec"]}))
+                righe, mancanti = trova_file_ricetta(ricetta, lambda m: self.coda.put(("log", m)))
+                self.coda.put(("risultati", righe))
+                self.coda.put(("fine_mosaico", (ricetta, mancanti)))
+            except Exception as e:
+                self.coda.put(("errore", f"{type(e).__name__}: {e}"))
+
+        threading.Thread(target=lavoro, daemon=True).start()
+
+    def _fine_mosaico(self, ricetta, mancanti):
+        self.occupato = False
+        self.prog_tot.stop()
+        self.prog_tot.configure(mode="determinate", value=0)
+        n = len(self.risultati)
+        if n == 0:
+            self._scrivi_log(f"{ricetta['nome']}: nessun file trovato.")
+            if ricetta["ra"] is not None:
+                messagebox.showinfo("Mosaici", f"Per {ricetta['nome']} MAST non ha restituito mosaici.\n"
+                                               "Il registro dice quali HLSP ci sono in quel campo.")
+        else:
+            tot = sum(r["dimensione"] or 0 for r in self.risultati if r["selezionato"])
+            cartella = self._base() / CARTELLA_MOSAICI / self.oggetto["cartella"]
+            self._scrivi_log(f"{ricetta['nome']}: {n} file, in tutto {formatta_dimensione(tot) if tot else '?'}. "
+                             f"Dopo «Scarica selezionati» saranno in {cartella}")
+            if mancanti:
+                self._scrivi_log(f"Filtri non trovati: {', '.join(mancanti)} (si può fare l'immagine con quelli presenti)")
+            if ricetta["ra"] is not None:
+                self._scrivi_log(f"Poi apri la cartella con AutoAstroPipe: {cartella}")
+        self._aggiorna_filtro_telescopi()
+        self._riempi_tabella()
         self._aggiorna_stato_pulsanti()
 
     def _cartella_ricerca(self):
@@ -1984,7 +2430,7 @@ class App(tk.Tk):
                         if self.ferma.wait(5 * (tentativo + 1)):
                             esito = "interrotto"
                             break
-                if esito in ("completato", "già presente") and dest.exists():
+                if esito in ("completato", "già presente") and dest.exists() and ogg["ra"] is not None:
                     wcs = verifica_wcs(dest, ogg["ra"], ogg["dec"])
                 esiti[esito] = esiti.get(esito, 0) + 1
                 self.coda.put(("file_fatto", (i, n, esito, wcs, str(dest))))
@@ -2107,6 +2553,7 @@ def autotest():
             scrivi_lista_da_cercare([{"nome": "M 16", "ra": 274.7, "dec": -13.8, "tipo": "nebulosa"}])
             verifica(leggi_lista_da_cercare()[0]["nome"] == "M 16", "lista 'da cercare' condivisa con Atlante Celeste")
         FILE_LISTA_DA_CERCARE = vecchia
+        autotest_mosaici(verifica)
         import astropy, pyvo
         from astroquery.mast import Observations   # noqa: F401
         from astropy.wcs import WCS                 # noqa: F401
@@ -2123,6 +2570,73 @@ def autotest():
         ok = False
     print("AUTOTEST SUPERATO" if ok else "AUTOTEST FALLITO")
     return 0 if ok else 1
+
+
+def autotest_mosaici(verifica):
+    """Prove senza rete della scelta dei mosaici, su nomi di file finti."""
+    P = lambda *nomi: [{"nome": n, "uri": "mast:HLSP/x/" + n, "size": 1000, "obsid": "1"} for n in nomi]
+    hff = P("hlsp_frontier_hst_acs-30mas_abell2744clu_f435w_v1.0-epoch1_drz.fits",
+            "hlsp_frontier_hst_acs-60mas_abell2744clu_f435w_v1.0-epoch1_drz.fits",
+            "hlsp_frontier_hst_acs-60mas_abell2744clu_f435w_v1.0-epoch1_wht.fits",
+            "hlsp_frontier_hst_acs-60mas_abell2744par_f435w_v1.0-epoch1_drz.fits",
+            "hlsp_frontier_hst_acs-60mas_abell2744clu_f606w_v1.0-epoch1_drz.fits",
+            "hlsp_frontier_hst_acs-60mas_abell2744clu_f814w_v1.0-epoch1_drz.fits",
+            "hlsp_frontier_hst_acs-60mas_abell2744clu_f814w_v1.0-epoch1_drz.jpg",
+            "hlsp_frontier_hst_acs-60mas_abell2744clu_f814w_v1.0-epoch1_exp.fits")
+    s = scegli_file(hff, ["F435W", "F606W", "F814W"], SCALE_HST, ["clu"])
+    verifica(s["f435w"]["nome"].startswith("hlsp_frontier_hst_acs-60mas_abell2744clu_f435w")
+             and s["f435w"]["nome"].endswith("_drz.fits") and s["f814w"]["nome"].endswith("_drz.fits")
+             and s["f606w"] is not None, "mosaici: HFF, scala 60 mas, campo dell'ammasso, niente pesi e jpg")
+    s = scegli_file(P("hlsp_xdf_hst_acswfc-60mas_hudf_f850lp_v1_sci.fits", "hlsp_xdf_hst_acswfc-60mas_hudf_f850lpx_v1_sci.fits",
+                      "hlsp_xdf_hst_acswfc-30mas_hudf_f850lp_v1_sci.fits", "hlsp_xdf_hst_acswfc-60mas_hudf_f850lp_v1_rms.fits"),
+                    ["F850LP"], SCALE_HST)
+    verifica(s["f850lp"]["nome"] == "hlsp_xdf_hst_acswfc-60mas_hudf_f850lp_v1_sci.fits", "mosaici: filtro come parola intera (F850LP)")
+    s = scegli_file(P("hlsp_phangs-hst_hst_wfc3-uvis_ngc628mosaic_f438w_v1_exp-drc-sci.fits",
+                      "hlsp_phangs-hst_hst_wfc3-uvis_ngc628mosaic_f438w_v1_err-drc-wht.fits",
+                      "hlsp_phangs-hst_hst_acs-wfc_ngc628mosaic_f555w_v1_exp-drc-sci.fits.gz",
+                      "hlsp_phangs-hst_hst_acs-wfc_ngc628mosaic_f814w_v1_exp-drc-sci.fits"), ["F438W", "F555W", "F814W"])
+    verifica(all(s.values()) and s["f438w"]["nome"].endswith("exp-drc-sci.fits") and s["f555w"]["nome"].endswith(".gz"),
+             "mosaici: PHANGS «exp-drc-sci» accettato, «wht» escluso, anche .fits.gz")
+    s = scegli_file(P("hlsp_uncover_jwst_nircam_abell2744_f444w_v5.4_20mas_sci.fits",
+                      "hlsp_uncover_jwst_nircam_abell2744_f444w_v5.4_40mas_sci.fits",
+                      "hlsp_uncover_jwst_nircam_abell2744_f444w_v7.2_40mas_sci.fits",
+                      "hlsp_uncover_jwst_nircam_abell2744_f444w_v7.2_40mas_err.fits"), ["F444W"], SCALE_JWST)
+    verifica(s["f444w"]["nome"] == "hlsp_uncover_jwst_nircam_abell2744_f444w_v7.2_40mas_sci.fits",
+             "mosaici: JWST 40 mas e versione più recente")
+    s = scegli_file(P("hlsp_ceers_jwst_nircam_nircam2_f115w_dr0.6_i2d.fits", "hlsp_ceers_jwst_nircam_nircam1_f115w_dr0.6_i2d.fits",
+                      "hlsp_ceers_jwst_nircam_nircam1_f200w_dr0.6_i2d.fits", "hlsp_ceers_jwst_nircam_nircam1_f444w_dr0.6_i2d.fits"),
+                    ["F115W", "F200W", "F444W"], SCALE_JWST)
+    verifica(all("nircam1_" in p["nome"] for p in s.values()), "mosaici: tre filtri dallo stesso puntamento (CEERS)")
+    verifica(scegli_file(P("a_f435w_drz.fits"), ["F606W"])["f606w"] is None, "mosaici: filtro mancante -> None")
+    s = scegli_file(P("hlsp_legus_hst_wfc3_ngc628-c_f438w_v1_drc.fits", "hlsp_legus_hst_acs_ngc628-c_f435w_v1_drc.fits",
+                      "hlsp_legus_hst_acs_ngc628-c_f555w_v1_drc.fits", "hlsp_legus_hst_acs_ngc628-c_f814w_v1_drc.fits",
+                      "hlsp_legus_hst_wfc3_ngc628-c_f275w_v1_drc.fits"), _F_LEGUS, (), ["ngc628"])
+    verifica(all(s.values()) and "f435w" in s["f435w|f438w"]["nome"] + s["f435w|f438w"]["nome"].replace("f438w", "f435w"),
+             "mosaici: filtri alternativi F435W/F438W (LEGUS)")
+    ok_r = all(len([f for p in r["parti"] for f in p["filtri"]]) == 3 and -90 <= r["dec"] <= 90 and 0 <= r["ra"] < 360
+               for r in RICETTE_MOSAICI if r["ra"] is not None)
+    verifica(ok_r and len(RICETTE_MOSAICI) >= 12 and filtri_bgr(RICETTE_MOSAICI[0]) == "F435W · F606W · F814W"
+             and nome_cartella_mosaico(RICETTE_MOSAICI[0]) == "Mosaico_HFF_Abell_2744",
+             f"mosaici: {len(RICETTE_MOSAICI)} ricette con 3 filtri e coordinate valide")
+
+
+def diagnostica_mosaici():
+    """Prova le ricette dei mosaici consigliati dalla rete di casa (serve Internet)."""
+    print(f"PROVA DELLE RICETTE DEI MOSAICI - {datetime.now():%Y-%m-%d %H:%M}")
+    for r in RICETTE_MOSAICI:
+        t0 = time.time()
+        print(f"\n== {r['gruppo']}: {r['nome']}  ({filtri_bgr(r)})")
+        try:
+            righe, mancanti = trova_file_ricetta(r, print)
+            tot = sum(x["dimensione"] or 0 for x in righe if x["selezionato"])
+            esito = "ok" if righe and not mancanti else ("--" if not righe else "parziale")
+            print(f"[{esito}] {r['nome']}: {len(righe)} file, {formatta_dimensione(tot) if tot else '?'}"
+                  + (f", mancano {', '.join(mancanti)}" if mancanti else "") + f" ({time.time() - t0:.0f} s)")
+            for x in righe[:4]:
+                print(f"       {x['filtro']} | {formatta_dimensione(x['dimensione'])} | {x['nome_file']}")
+        except Exception as e:
+            print(f"[ERRORE] {r['nome']}: {type(e).__name__}: {str(e)[:300]} ({time.time() - t0:.0f} s)")
+    return 0
 
 
 def diagnostica():
@@ -2172,6 +2686,8 @@ def diagnostica():
         except Exception as e:
             print(f"[ERRORE] {etichetta}: {type(e).__name__}: {e}")
             traceback.print_exc()
+    print()
+    diagnostica_mosaici()
     return 0
 
 
@@ -2180,12 +2696,19 @@ def _uscita_testo(nome):
     in quel caso si scrive in <nome>_risultato.txt nella cartella corrente."""
     if sys.stdout is None or not hasattr(sys.stdout, "write"):
         sys.stdout = sys.stderr = open(Path.cwd() / f"{nome}_risultato.txt", "w", encoding="utf-8", buffering=1)
+    try:
+        sys.stdout.reconfigure(line_buffering=True)   # il file si riempie mentre la prova va avanti
+    except (AttributeError, ValueError):
+        pass
 
 
 def main():
     if "--autotest" in sys.argv:
         _uscita_testo("autotest")
         sys.exit(autotest())
+    if "--diagnostica-mosaici" in sys.argv:
+        _uscita_testo("diagnostica_mosaici")
+        sys.exit(diagnostica_mosaici())
     if "--diagnostica" in sys.argv:
         _uscita_testo("diagnostica")
         sys.exit(diagnostica())

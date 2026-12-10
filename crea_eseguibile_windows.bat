@@ -79,7 +79,7 @@ echo === Prova degli archivi online (diagnostica, serve Internet) ===
 del /q diagnostica_risultato.txt 2>nul
 dist\RicercaArchiviFITS.exe --diagnostica > diagnostica.txt 2>&1
 if exist diagnostica_risultato.txt type diagnostica_risultato.txt >> diagnostica.txt
-findstr /b /c:"[ok]" /c:"[ERRORE]" diagnostica.txt
+findstr /b /c:"[ok]" /c:"[ERRORE]" /c:"[parziale]" /c:"[--]" diagnostica.txt
 echo (dettagli in %cd%\diagnostica.txt)
 
 echo === 3/3  Collegamento sul Desktop ===

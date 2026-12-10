@@ -1,0 +1,173 @@
+PROVA DELLE RICETTE DEI MOSAICI - 2026-11-08 10:57
+
+== Hubble: HFF Abell 2744  (F435W · F606W · F814W)
+MAST: HFF Abell 2744, HST F435W F606W F814W...
+  hlsp_frontier: 26 osservazioni HLSP nel campo
+  52 file nell'elenco, scelgo un mosaico per filtro
+  F435W: hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits (125.7 MB)
+  F606W: hlsp_frontier_hst_acs-60mas_abell2744_f606w_v1.0_drz.fits (125.7 MB)
+  F814W: hlsp_frontier_hst_acs-60mas_abell2744_f814w_v1.0_drz.fits (125.7 MB)
+[ok] HFF Abell 2744: 3 file, 377.1 MB (2 s)
+       F435W | 125.7 MB | hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits
+       F606W | 125.7 MB | hlsp_frontier_hst_acs-60mas_abell2744_f606w_v1.0_drz.fits
+       F814W | 125.7 MB | hlsp_frontier_hst_acs-60mas_abell2744_f814w_v1.0_drz.fits
+
+== Hubble: HFF MACS J0416  (F435W · F606W · F814W)
+MAST: HFF MACS J0416, HST F435W F606W F814W...
+  hlsp_frontier: 36 osservazioni HLSP nel campo
+  72 file nell'elenco, scelgo un mosaico per filtro
+  F435W: hlsp_frontier_hst_acs-60mas_macs0416_f435w_v1.0_drz.fits (95.8 MB)
+  F606W: hlsp_frontier_hst_acs-60mas_macs0416_f606w_v1.0_drz.fits (95.7 MB)
+  F814W: hlsp_frontier_hst_acs-60mas_macs0416_f814w_v1.0_drz.fits (96.2 MB)
+[ok] HFF MACS J0416: 3 file, 287.7 MB (1 s)
+       F435W | 95.8 MB | hlsp_frontier_hst_acs-60mas_macs0416_f435w_v1.0_drz.fits
+       F606W | 95.7 MB | hlsp_frontier_hst_acs-60mas_macs0416_f606w_v1.0_drz.fits
+       F814W | 96.2 MB | hlsp_frontier_hst_acs-60mas_macs0416_f814w_v1.0_drz.fits
+
+== Hubble: HFF MACS J1149  (F435W · F606W · F814W)
+MAST: HFF MACS J1149, HST F435W F606W F814W...
+  hlsp_frontier: 46 osservazioni HLSP nel campo
+  92 file nell'elenco, scelgo un mosaico per filtro
+  F435W: hlsp_frontier_hst_acs-60mas_macs1149_f435w_v1.0-epoch2_drz.fits (111.6 MB)
+  F606W: hlsp_frontier_hst_acs-60mas_macs1149_f606w_v1.0-epoch2_drz.fits (111.5 MB)
+  F814W: hlsp_frontier_hst_acs-60mas_macs1149_f814w_v1.0-epoch2_drz.fits (111.9 MB)
+[ok] HFF MACS J1149: 3 file, 335.0 MB (1 s)
+       F435W | 111.6 MB | hlsp_frontier_hst_acs-60mas_macs1149_f435w_v1.0-epoch2_drz.fits
+       F606W | 111.5 MB | hlsp_frontier_hst_acs-60mas_macs1149_f606w_v1.0-epoch2_drz.fits
+       F814W | 111.9 MB | hlsp_frontier_hst_acs-60mas_macs1149_f814w_v1.0-epoch2_drz.fits
+
+== Hubble: XDF  (F435W · F606W · F850LP)
+MAST: XDF, HST F435W F606W F850LP...
+  XDF: 14 osservazioni HLSP nel campo
+  42 file nell'elenco, scelgo un mosaico per filtro
+  F435W: hlsp_xdf_hst_acswfc-60mas_hudf_f435w_v1_sci.fits (105.1 MB)
+  F606W: hlsp_xdf_hst_acswfc-60mas_hudf_f606w_v1_sci.fits (105.1 MB)
+  F850LP: hlsp_xdf_hst_acswfc-60mas_hudf_f850lp_v1_sci.fits (105.1 MB)
+[ok] XDF: 3 file, 315.4 MB (0 s)
+       F435W | 105.1 MB | hlsp_xdf_hst_acswfc-60mas_hudf_f435w_v1_sci.fits
+       F606W | 105.1 MB | hlsp_xdf_hst_acswfc-60mas_hudf_f606w_v1_sci.fits
+       F850LP | 105.1 MB | hlsp_xdf_hst_acswfc-60mas_hudf_f850lp_v1_sci.fits
+
+== Hubble: CANDELS GOODS-S  (F606W · F814W · F160W)
+MAST: CANDELS GOODS-S, HST F606W F814W F160W...
+  hlsp_candels: 135 osservazioni HLSP nel campo
+  270 file nell'elenco, scelgo un mosaico per filtro
+  F606W: hlsp_candels_hst_acs_gs-tot_f606w_v1.0_drz.fits (?)
+  F814W: hlsp_candels_hst_acs_gs-tot_f814w_v1.0_drz.fits (?)
+  F160W: hlsp_candels_hst_wfc3_gs-tot_f160w_v1.0_drz.fits (909.7 MB)
+[ok] CANDELS GOODS-S: 3 file, 909.7 MB (2 s)
+       F606W | ? | hlsp_candels_hst_acs_gs-tot_f606w_v1.0_drz.fits
+       F814W | ? | hlsp_candels_hst_acs_gs-tot_f814w_v1.0_drz.fits
+       F160W | 909.7 MB | hlsp_candels_hst_wfc3_gs-tot_f160w_v1.0_drz.fits
+
+== Hubble: LEGUS NGC 628  (F435W/F438W · F555W · F814W)
+MAST: LEGUS NGC 628, HST F435W|F438W F555W F814W...
+  hlsp_legus: 5 osservazioni HLSP nel campo
+  10 file nell'elenco, scelgo un mosaico per filtro
+  F435W: hlsp_legus_hst_acs_ngc628-c_f435w_v1_drc.fits (197.9 MB)
+  F555W: hlsp_legus_hst_acs_ngc628-c_f555w_v1_drc.fits (197.9 MB)
+  F814W: hlsp_legus_hst_acs_ngc628-c_f814w_v1_drc.fits (197.9 MB)
+[ok] LEGUS NGC 628: 3 file, 593.6 MB (0 s)
+       F435W | 197.9 MB | hlsp_legus_hst_acs_ngc628-c_f435w_v1_drc.fits
+       F555W | 197.9 MB | hlsp_legus_hst_acs_ngc628-c_f555w_v1_drc.fits
+       F814W | 197.9 MB | hlsp_legus_hst_acs_ngc628-c_f814w_v1_drc.fits
+
+== Hubble: LEGUS NGC 1566  (F435W/F438W · F555W · F814W)
+MAST: LEGUS NGC 1566, HST F435W|F438W F555W F814W...
+  hlsp_legus: 5 osservazioni HLSP nel campo
+  10 file nell'elenco, scelgo un mosaico per filtro
+  F438W: hlsp_legus_hst_uvis_ngc1566_f438w_v1_drc.fits (146.8 MB)
+  F555W: hlsp_legus_hst_uvis_ngc1566_f555w_v1_drc.fits (146.8 MB)
+  F814W: hlsp_legus_hst_uvis_ngc1566_f814w_v1_drc.fits (146.8 MB)
+[ok] LEGUS NGC 1566: 3 file, 440.3 MB (0 s)
+       F438W | 146.8 MB | hlsp_legus_hst_uvis_ngc1566_f438w_v1_drc.fits
+       F555W | 146.8 MB | hlsp_legus_hst_uvis_ngc1566_f555w_v1_drc.fits
+       F814W | 146.8 MB | hlsp_legus_hst_uvis_ngc1566_f814w_v1_drc.fits
+
+== JWST: GLASS-JWST Abell 2744  (F115W · F200W · F444W)
+MAST: GLASS-JWST Abell 2744, JWST F115W F200W F444W...
+  GLASS-JWST: 242 osservazioni HLSP nel campo
+  249 file nell'elenco, scelgo un mosaico per filtro
+  F115W: hlsp_glass-jwst_jwst_nircam_abell2744_f115w_v1.0_sci.fits (1.9 GB)
+  F200W: hlsp_glass-jwst_jwst_nircam_abell2744_f200w_v1.0_sci.fits (1.9 GB)
+  F444W: hlsp_glass-jwst_jwst_nircam_abell2744_f444w_v1.0_sci.fits (1.9 GB)
+[ok] GLASS-JWST Abell 2744: 3 file, 5.7 GB (1 s)
+       F115W | 1.9 GB | hlsp_glass-jwst_jwst_nircam_abell2744_f115w_v1.0_sci.fits
+       F200W | 1.9 GB | hlsp_glass-jwst_jwst_nircam_abell2744_f200w_v1.0_sci.fits
+       F444W | 1.9 GB | hlsp_glass-jwst_jwst_nircam_abell2744_f444w_v1.0_sci.fits
+
+== JWST: PHANGS-JWST NGC 628  (F770W · F1130W · F2100W)
+MAST: PHANGS-JWST NGC 628, JWST F770W F1130W F2100W...
+  PHANGS-JWST: 8 osservazioni HLSP nel campo
+  16 file nell'elenco, scelgo un mosaico per filtro
+  F770W: hlsp_phangs-jwst_jwst_miri_ngc0628_f770w_v1p1_img.fits (131.5 MB)
+  F1130W: hlsp_phangs-jwst_jwst_miri_ngc0628_f1130w_v1p1_img.fits (131.5 MB)
+  F2100W: hlsp_phangs-jwst_jwst_miri_ngc0628_f2100w_v1p1_img.fits (131.5 MB)
+[ok] PHANGS-JWST NGC 628: 3 file, 394.4 MB (0 s)
+       F770W | 131.5 MB | hlsp_phangs-jwst_jwst_miri_ngc0628_f770w_v1p1_img.fits
+       F1130W | 131.5 MB | hlsp_phangs-jwst_jwst_miri_ngc0628_f1130w_v1p1_img.fits
+       F2100W | 131.5 MB | hlsp_phangs-jwst_jwst_miri_ngc0628_f2100w_v1p1_img.fits
+
+== JWST: PHANGS-JWST NGC 1566  (F770W · F1130W · F2100W)
+MAST: PHANGS-JWST NGC 1566, JWST F770W F1130W F2100W...
+  PHANGS-JWST: 8 osservazioni HLSP nel campo
+  16 file nell'elenco, scelgo un mosaico per filtro
+  F770W: hlsp_phangs-jwst_jwst_miri_ngc1566_f770w_v1p1_img.fits (103.1 MB)
+  F1130W: hlsp_phangs-jwst_jwst_miri_ngc1566_f1130w_v1p1_img.fits (103.1 MB)
+  F2100W: hlsp_phangs-jwst_jwst_miri_ngc1566_f2100w_v1p1_img.fits (103.1 MB)
+[ok] PHANGS-JWST NGC 1566: 3 file, 309.4 MB (0 s)
+       F770W | 103.1 MB | hlsp_phangs-jwst_jwst_miri_ngc1566_f770w_v1p1_img.fits
+       F1130W | 103.1 MB | hlsp_phangs-jwst_jwst_miri_ngc1566_f1130w_v1p1_img.fits
+       F2100W | 103.1 MB | hlsp_phangs-jwst_jwst_miri_ngc1566_f2100w_v1p1_img.fits
+
+== JWST: CEERS  (F115W · F200W · F444W)
+MAST: CEERS, JWST F115W F200W F444W...
+  CEERS: 42 osservazioni HLSP nel campo
+  42 file nell'elenco, scelgo un mosaico per filtro
+  F115W: hlsp_ceers_jwst_nircam_nircam6_f115w_v0.5_i2d.fits.gz (1.2 GB)
+  F200W: hlsp_ceers_jwst_nircam_nircam6_f200w_v0.5_i2d.fits.gz (1.2 GB)
+  F444W: hlsp_ceers_jwst_nircam_nircam6_f444w_v0.5_i2d.fits.gz (1.3 GB)
+[ok] CEERS: 3 file, 3.8 GB (1 s)
+       F115W | 1.2 GB | hlsp_ceers_jwst_nircam_nircam6_f115w_v0.5_i2d.fits.gz
+       F200W | 1.2 GB | hlsp_ceers_jwst_nircam_nircam6_f200w_v0.5_i2d.fits.gz
+       F444W | 1.3 GB | hlsp_ceers_jwst_nircam_nircam6_f444w_v0.5_i2d.fits.gz
+
+== JWST: JADES GOODS-S  (F090W · F200W · F444W)
+MAST: JADES GOODS-S, JWST F090W F200W F444W...
+  JADES: 2280 osservazioni HLSP nel campo
+  1400 file nell'elenco, scelgo un mosaico per filtro
+  F090W: hlsp_jades_jwst_nircam_goods-s-deep_f090w_v2.0_drz.fits (10.3 GB)
+  attenzione: hlsp_jades_jwst_nircam_goods-s-deep_f090w_v2.0_drz.fits supera 4 GB: elencato senza spunta
+  F200W: hlsp_jades_jwst_nircam_goods-s-deep_f200w_v2.0_drz.fits (10.3 GB)
+  attenzione: hlsp_jades_jwst_nircam_goods-s-deep_f200w_v2.0_drz.fits supera 4 GB: elencato senza spunta
+  F444W: hlsp_jades_jwst_nircam_goods-s-deep_f444w_v2.0_drz.fits (10.3 GB)
+  attenzione: hlsp_jades_jwst_nircam_goods-s-deep_f444w_v2.0_drz.fits supera 4 GB: elencato senza spunta
+[ok] JADES GOODS-S: 3 file, ? (2 s)
+       F090W | 10.3 GB | hlsp_jades_jwst_nircam_goods-s-deep_f090w_v2.0_drz.fits
+       F200W | 10.3 GB | hlsp_jades_jwst_nircam_goods-s-deep_f200w_v2.0_drz.fits
+       F444W | 10.3 GB | hlsp_jades_jwst_nircam_goods-s-deep_f444w_v2.0_drz.fits
+
+== Hubble + JWST: Abell 2744 Hubble + JWST  (F435W · F814W · F444W)
+MAST: Abell 2744 Hubble + JWST, HST F435W F814W...
+  hlsp_frontier: 26 osservazioni HLSP nel campo
+  52 file nell'elenco, scelgo un mosaico per filtro
+  F435W: hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits (125.7 MB)
+  F814W: hlsp_frontier_hst_acs-60mas_abell2744_f814w_v1.0_drz.fits (125.7 MB)
+MAST: Abell 2744 Hubble + JWST, JWST F444W...
+  GLASS-JWST: 242 osservazioni HLSP nel campo
+  249 file nell'elenco, scelgo un mosaico per filtro
+  F444W: hlsp_glass-jwst_jwst_nircam_abell2744_f444w_v1.0_sci.fits (1.9 GB)
+[ok] Abell 2744 Hubble + JWST: 3 file, 2.2 GB (1 s)
+       F435W | 125.7 MB | hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits
+       F814W | 125.7 MB | hlsp_frontier_hst_acs-60mas_abell2744_f814w_v1.0_drz.fits
+       F444W | 1.9 GB | hlsp_glass-jwst_jwst_nircam_abell2744_f444w_v1.0_sci.fits
+
+== Roman: Roman: dati pubblici  (—)
+MAST: immagini pubbliche di Roman (livelli 3 e 4)...
+  Roman: 2000 immagini pubbliche (al massimo 2000), elencate senza spunta
+  Roman: i file sono in formato ASDF, non FITS: AutoAstroPipe per ora non li legge
+[ok] Roman: dati pubblici: 2000 file, ? (52 s)
+       F062 | ? | r01022_p_v04018001002001_086m50x52y58_f062_coadd.asdf
+       F146 | ? | r01093_p_v01002001005003_253p34x52y66_f146_coadd.asdf
+       F146 | ? | r01087_p_v01006001001013_287p42x51y52_f146_coadd.asdf
+       F146 | ? | r01087_p_v01006001001003_287p42x50y60_f146_coadd.asdf

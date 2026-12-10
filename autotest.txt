@@ -28,6 +28,14 @@ AUTOTEST Ricerca archivi FITS
 [ok] coordinate dal testo di Wikipedia
 [ok] coordinate da Wikidata
 [ok] lista 'da cercare' condivisa con Atlante Celeste
-[ok] moduli: astropy 8.0.2, pyvo 1.9.1, astroquery 0.4.11
+[ok] mosaici: HFF, scala 60 mas, campo dell'ammasso, niente pesi e jpg
+[ok] mosaici: filtro come parola intera (F850LP)
+[ok] mosaici: PHANGS «exp-drc-sci» accettato, «wht» escluso, anche .fits.gz
+[ok] mosaici: JWST 40 mas e versione più recente
+[ok] mosaici: tre filtri dallo stesso puntamento (CEERS)
+[ok] mosaici: filtro mancante -> None
+[ok] mosaici: filtri alternativi F435W/F438W (LEGUS)
+[ok] mosaici: 14 ricette con 3 filtri e coordinate valide
+[ok] moduli: astropy 8.0.2, pyvo 1.10.0, astroquery 0.4.11
 [ok] finestra Tk
 AUTOTEST SUPERATO

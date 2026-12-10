@@ -64,7 +64,7 @@ cat autotest.txt
 
 echo "=== Prova degli archivi online (diagnostica, serve Internet) ==="
 ./dist/RicercaArchiviFITS --diagnostica > diagnostica.txt 2>&1 || true
-grep -E "^\[(ok|ERRORE)\]" diagnostica.txt || true
+grep -E "^\[(ok|ERRORE|parziale|--)\]" diagnostica.txt || true
 echo "(dettagli in $(pwd)/diagnostica.txt)"
 
 echo "=== 4/4  Installazione nella home e icona nel menu ==="
