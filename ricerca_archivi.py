@@ -60,7 +60,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.5"
+VERSIONE = "1.6"
 # lista condivisa con Atlante Celeste: oggetti da cercare con calma
 FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
@@ -1409,6 +1409,7 @@ def trova_file_ricetta(ricetta, log=print):
         if len(obs) > MAX_OSSERVAZIONI_MOSAICO:
             obs = obs[:MAX_OSSERVAZIONI_MOSAICO]
         strumenti = {str(_val(r, "obsid")): str(_val(r, "instrument_name", predefinito="")) for r in obs}
+        url_oss = {str(_val(r, "obsid")): _val(r, "dataURL") for r in obs}
         ids = list(strumenti)
         blocchi = [ids[i:i + 50] for i in range(0, len(ids), 50)]
         prodotti = []
@@ -1429,12 +1430,20 @@ def trova_file_ricetta(ricetta, log=print):
             f = next((a for a in spec.split("|") if _trova_parola(a, base)), spec.split("|")[0])
             dim = int(p["size"]) if p.get("size") is not None else None
             spunta = not (dim and dim > SOGLIA_SENZA_SPUNTA)
+            candidati = url_candidati(p["uri"], p["nome"], url_oss.get(p["obsid"]))
+            if len(candidati) > 1:          # HLSP vecchio: si prova quale indirizzo manda davvero il FITS
+                buoni = [u for u in candidati if prova_url_fits(u)]
+                if buoni:
+                    log(f"  {f.upper()}: file trovato in {buoni[0].split('?')[0][:110]}")
+                    candidati = buoni + [u for u in candidati if u not in buoni]
+                else:
+                    log(f"  {f.upper()}: nessun indirizzo ha risposto con un FITS; li riprovo al download")
             righe.append(_risultato(
                 archivio="MAST", telescopio=parte["telescopio"], cartella_telescopio=parte["telescopio"],
                 tipo="Spaziale", strumento=strumenti.get(p["obsid"], "") or prov, filtro=f.upper(), livello="4",
                 dimensione=dim, ra_centro=ricetta["ra"], dec_centro=ricetta["dec"], target=prov,
                 id_oss=p["obsid"], nome_file=nome_file_sicuro(p["nome"]), contiene=True, distanza=0.0,
-                selezionato=spunta, url=URL_MAST_DOWNLOAD + urllib.parse.quote(p["uri"], safe=":/")))
+                selezionato=spunta, url=candidati[0], url_alternativi=candidati[1:]))
             log(f"  {f.upper()}: {p['nome']} ({formatta_dimensione(dim)})")
             if not spunta:
                 log(f"  attenzione: {p['nome']} supera 4 GB: elencato senza spunta")
@@ -1558,8 +1567,61 @@ def scarica_file(url, dest, dimensione_attesa, ferma, progresso):
                 f.write(blocco)
                 ricevuti += len(blocco)
                 progresso(ricevuti, totale)
+    controlla_contenuto(parziale, dest.name)
     os.replace(parziale, dest)
     return "completato"
+
+
+class ContenutoSbagliato(Exception):
+    """Il server ha risposto con un messaggio (errore, pagina web) invece del file."""
+
+
+def controlla_contenuto(percorso, nome):
+    """Un FITS inizia con 'SIMPLE', un .gz con 1f 8b. Se arriva un file piccolo
+    che non è né l'uno né l'altro è un messaggio d'errore del server: lo cancella."""
+    percorso = Path(percorso)
+    n = percorso.stat().st_size
+    if n > 100_000 or not str(nome).lower().endswith((".fits", ".fits.gz", ".fit", ".fts")):
+        return
+    with open(percorso, "rb") as f:
+        inizio = f.read(400)
+    if inizio.startswith(b"SIMPLE") or inizio.startswith(b"\x1f\x8b"):
+        return
+    percorso.unlink()
+    testo = inizio.decode("utf-8", "replace").strip().replace("\n", " ")[:120]
+    raise ContenutoSbagliato(f"il server ha mandato {n} byte invece del file: «{testo}»")
+
+
+def prova_url_fits(url, timeout=30):
+    """Legge i primi byte di un indirizzo: True se è davvero un FITS (o .fits.gz)."""
+    req = urllib.request.Request(url, headers={**INTESTAZIONI_HTTP, "Range": "bytes=0-79"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            inizio = r.read(80)
+    except Exception:
+        return False
+    return inizio.startswith(b"SIMPLE") or inizio.startswith(b"\x1f\x8b")
+
+
+def url_candidati(uri, nome_file, url_osservazione=None):
+    """Indirizzi possibili per un prodotto MAST, dal più probabile.
+    Gli HLSP vecchi (Frontier Fields, LEGUS, CANDELS, XDF...) hanno un dataURI
+    «mast:HLSP/url/cgi-bin/getdata.cgi?dataset=...» che il servizio Download di
+    MAST non sa servire (risponde con un errore di pochi byte): i file veri sono
+    nell'archivio statico https://archive.stsci.edu/pub/hlsp/..."""
+    uri = str(uri)
+    mast = URL_MAST_DOWNLOAD + urllib.parse.quote(uri, safe=":/")
+    if not uri.startswith("mast:HLSP/url/"):
+        return [mast]
+    out = []
+    u = str(url_osservazione or "")
+    if u.startswith("http"):
+        u = "https://" + u.split("://", 1)[1] if u.startswith("http://archive.stsci.edu") else u
+        cartella, ultimo = u.rsplit("/", 1)
+        out.append(u if ultimo == nome_file else f"{cartella}/{nome_file}")
+    out.append("https://archive.stsci.edu/" + uri[len("mast:HLSP/url/"):])
+    out.append(mast)
+    return list(dict.fromkeys(out))
 
 
 def _sh_quote(s):
@@ -2463,16 +2525,26 @@ class App(tk.Tk):
                         ultimo[0] = adesso
                         self.coda.put(("progresso", (n, len(indici), nome, ricevuti, totale)))
                 esito, wcs = "errore", ""
-                for tentativo in range(3):
-                    try:
-                        esito = scarica_file(r["url"], dest, r["dimensione"] if r["dimensione_esatta"] else None,
-                                             self.ferma, prog)
-                        break
-                    except Exception as e:
-                        self.coda.put(("log", f"{r['nome_file']}: tentativo {tentativo + 1} fallito ({e})"))
-                        if self.ferma.wait(5 * (tentativo + 1)):
-                            esito = "interrotto"
+                indirizzi = [r["url"]] + list(r.get("url_alternativi") or [])
+                for k_url, url in enumerate(indirizzi):
+                    if k_url:
+                        self.coda.put(("log", f"{r['nome_file']}: provo un altro indirizzo ({url.split('?')[0][:90]})"))
+                    for tentativo in range(3):
+                        try:
+                            esito = scarica_file(url, dest, r["dimensione"] if r["dimensione_esatta"] else None,
+                                                 self.ferma, prog)
                             break
+                        except ContenutoSbagliato as e:
+                            self.coda.put(("log", f"{r['nome_file']}: {e}"))
+                            esito = "errore"
+                            break
+                        except Exception as e:
+                            self.coda.put(("log", f"{r['nome_file']}: tentativo {tentativo + 1} fallito ({e})"))
+                            if self.ferma.wait(5 * (tentativo + 1)):
+                                esito = "interrotto"
+                                break
+                    if esito != "errore":
+                        break
                 if esito in ("completato", "già presente") and dest.exists() and ogg["ra"] is not None:
                     wcs = verifica_wcs(dest, ogg["ra"], ogg["dec"])
                 esiti[esito] = esiti.get(esito, 0) + 1
@@ -2661,6 +2733,26 @@ def autotest_mosaici(verifica):
                     ["F115W", "F200W", "F444W"], SCALE_JWST)
     verifica(all("nircam1_" in p["nome"] for p in s.values()), "mosaici: tre filtri dallo stesso puntamento (CEERS)")
     verifica(scegli_file(P("a_f435w_drz.fits"), ["F606W"])["f606w"] is None, "mosaici: filtro mancante -> None")
+    c = url_candidati("mast:HLSP/url/cgi-bin/getdata.cgi?dataset=hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz",
+                      "hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits",
+                      "http://archive.stsci.edu/pub/hlsp/frontier/abell2744/images/hst/v1.0-epoch2/"
+                      "hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz.fits")
+    verifica(len(c) == 3 and c[0].startswith("https://archive.stsci.edu/pub/hlsp/frontier/abell2744/")
+             and c[1] == "https://archive.stsci.edu/cgi-bin/getdata.cgi?dataset=hlsp_frontier_hst_acs-60mas_abell2744_f435w_v1.0_drz"
+             and url_candidati("mast:HLSP/phangs-jwst/v1p1/a.fits", "a.fits") == [URL_MAST_DOWNLOAD + "mast:HLSP/phangs-jwst/v1p1/a.fits"],
+             "mosaici: indirizzi alternativi per gli HLSP vecchi (HLSP/url/getdata.cgi)")
+    with __import__("tempfile").TemporaryDirectory() as d:
+        finto = Path(d) / "x.fits.part"
+        finto.write_bytes(b"Error: file not found")
+        try:
+            controlla_contenuto(finto, "x.fits")
+            ok_c = False
+        except ContenutoSbagliato as e:
+            ok_c = not finto.exists() and "21 byte" in str(e)
+        buono = Path(d) / "y.fits.part"
+        buono.write_bytes(b"SIMPLE  =                    T" + b" " * 50)
+        controlla_contenuto(buono, "y.fits")
+        verifica(ok_c and buono.exists(), "risposta d'errore di pochi byte riconosciuta e cancellata")
     s = scegli_file(P("hlsp_legus_hst_wfc3_ngc628-c_f438w_v1_drc.fits", "hlsp_legus_hst_acs_ngc628-c_f435w_v1_drc.fits",
                       "hlsp_legus_hst_acs_ngc628-c_f555w_v1_drc.fits", "hlsp_legus_hst_acs_ngc628-c_f814w_v1_drc.fits",
                       "hlsp_legus_hst_wfc3_ngc628-c_f275w_v1_drc.fits"), _F_LEGUS, (), ["ngc628"])
@@ -2687,6 +2779,7 @@ def diagnostica_mosaici():
                   + (f", mancano {', '.join(mancanti)}" if mancanti else "") + f" ({time.time() - t0:.0f} s)")
             for x in righe[:4]:
                 print(f"       {x['filtro']} | {formatta_dimensione(x['dimensione'])} | {x['nome_file']}")
+                print(f"           {x['url']}")
         except Exception as e:
             print(f"[ERRORE] {r['nome']}: {type(e).__name__}: {str(e)[:300]} ({time.time() - t0:.0f} s)")
     return 0

@@ -1,4 +1,4 @@
-RICERCA ARCHIVI FITS 1.5 - cerca e scarica immagini dei telescopi
+RICERCA ARCHIVI FITS 1.6 - cerca e scarica immagini dei telescopi
 =================================================================
 © 2026 Edoardo Battistel
 
@@ -13,7 +13,7 @@ Contenuto di questa cartella
 Creare l'eseguibile (una volta per sistema operativo)
 ----------------------------------------------------
 UBUNTU, nel terminale:
-    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.5
+    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.6
     bash crea_eseguibile_ubuntu.sh
 WINDOWS 11: installa Python da python.org ("Add python.exe to PATH"),
     poi doppio clic su crea_eseguibile_windows.bat
@@ -53,6 +53,14 @@ Come si usa
    Dopo il download diventa "sì ✓" se confermato dal WCS del file.
 4) Spunta i file (clic sulla riga o barra spaziatrice) e "Scarica selezionati".
    Clic sul titolo di una colonna = ordina.
+
+Novità della 1.6
+  I mosaici Hubble più vecchi (Frontier Fields, XDF, CANDELS, LEGUS) su MAST
+  hanno un indirizzo che il servizio di download non sa servire: arrivava un
+  messaggio d'errore di 20 byte al posto del file. Ora il programma prova gli
+  indirizzi dell'archivio di STScI (archive.stsci.edu/pub/hlsp/...) e tiene il
+  primo che manda davvero un FITS. Se arriva comunque un messaggio al posto del
+  file, lo cancella, lo scrive nel registro e prova l'indirizzo successivo.
 
 Mosaici consigliati (novità della 1.4)
   Il pulsante "🌌 Mosaici consigliati" apre un elenco di mosaici già pronti

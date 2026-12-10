@@ -37,6 +37,9 @@ AUTOTEST Ricerca archivi FITS
 [ok] mosaici: filtro mancante -> None
 [ok] mosaici: filtri alternativi F435W/F438W (LEGUS)
 [ok] mosaici: 14 ricette con 3 filtri e coordinate valide
+[ok] download: messaggio del server riconosciuto (il server ha mandato un messaggio di 119 byte invece del file: «write(...)
+[ok] download: file senza firma riconoscibile accettati
+[ok] download: indirizzo di riserva per gli HLSP
 [ok] moduli: astropy 8.0.2, pyvo 1.10.0, astroquery 0.4.11
 [ok] finestra Tk
 AUTOTEST SUPERATO
