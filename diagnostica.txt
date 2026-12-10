@@ -1,32 +1,32 @@
-DIAGNOSTICA Ricerca archivi FITS - 2026-10-31 13:39
+DIAGNOSTICA Ricerca archivi FITS - 2026-11-03 09:08
 Risoluzione dei nomi: ogni fonte provata da sola
 [ok] cerca_catalogo_incluso('NGC 346') -> 14.7710 -72.1771  NGC 346 — catalogo OpenNGC incluso nel programma  (0.1 s)
 [ok] cerca_soprannome('Pillars of Creation') -> 274.7196 -13.8394  Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma  (0.0 s)
-[ok] cerca_sesame('NGC 346') -> 14.7683 -72.1775  NGC   346 — Sesame (vizier.cfa.harvard.edu)  (13.0 s)
-[ERRORE] cerca_sesame('Pillars of Creation'): LookupError: cds.unistra.fr: URLError <urlopen error timed out>; vizier.cfa.harvard.edu: TimeoutError The read operation timed out (24.8 s)
-[ok] cerca_ned('NGC 346') -> 14.7710 -72.1771  NGC 0346 — NED  (1.0 s)
+[ERRORE] cerca_sesame('NGC 346'): LookupError: cds.unistra.fr: URLError <urlopen error timed out>; vizier.cfa.harvard.edu: HTTPError HTTP Error 502: Bad Gateway (15.5 s)
+[ERRORE] cerca_sesame('Pillars of Creation'): LookupError: cds.unistra.fr: URLError <urlopen error timed out>; vizier.cfa.harvard.edu: HTTPError HTTP Error 502: Bad Gateway (15.4 s)
+[ok] cerca_ned('NGC 346') -> 14.7710 -72.1771  NGC 0346 — NED  (0.9 s)
 [ERRORE] cerca_wikipedia('Pilastri della Creazione'): LookupError: le voci trovate non hanno coordinate celesti (0.9 s)
-[ok] cerca_wikipedia('Eagle Nebula') -> 274.7000 -13.8067  Nebulosa Aquila — Wikidata  (1.1 s)
+[ok] cerca_wikipedia('Eagle Nebula') -> 274.7000 -13.8067  Nebulosa Aquila — Wikidata  (0.9 s)
 [ERRORE] cerca_wikipedia('https://en.wikipedia.org/wiki/Pillars_of_Creation'): LookupError: la voce «Pillars of Creation» non contiene coordinate (1.0 s)
 [ERRORE] cerca_simbad('NGC 346'): TimeoutError: nessuna risposta in 20 s (20.0 s)
-[ok] risolvi_nome('https://en.wikipedia.org/wiki/Pillars_of_Creation') -> 274.7196 -13.8394  Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma  (1.1 s)
+[ok] risolvi_nome('https://en.wikipedia.org/wiki/Pillars_of_Creation') -> 274.7196 -13.8394  Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma  (1.0 s)
 [ok] risolvi_nome('Pilastri della Creazione') -> 274.7196 -13.8394  Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma  (0.0 s)
 [ok] risolvi_nome('Horsehead Nebula') -> 85.2458 -2.4583  Nebulosa Testa di Cavallo (Barnard 33) — tabella dei soprannomi del programma  (0.0 s)
 [ok] risolvi_nome('NGC 346') -> 14.77100 -72.17711 (NGC 346 — catalogo OpenNGC incluso nel programma)
 MAST: interrogazione (livelli [2, 3])...
 MAST: 263 osservazioni pubbliche con immagini
 MAST: lettura delle dimensioni dei file (6 blocchi in parallelo)...
-[ok] MAST: JWST, HST, GALEX, Swift, Pan-STARRS: 263 file (livelli 2+3), 142 contengono l'oggetto, per livello {'3': 256, '2': 7} (83 s)
+[ok] MAST: JWST, HST, GALEX, Swift, Pan-STARRS: 263 file (livelli 2+3), 142 contengono l'oggetto, per livello {'3': 256, '2': 7} (51 s)
+       JWST | MIRI/IMAGE | F560W | 28.6 MB | contiene=False | jw01227-o021_t022_miri_f560w_i2d.fits
+       https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f560w_i2d.fits
+       JWST | NIRCAM/IMAGE | F335M | 750.9 MB | contiene=True | jw01227-o002_t005_nircam_clear-f335m_i2d.fits
+       https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o002_t005_nircam_clear-f335m_i2d.fits
        JWST | MIRI/IMAGE | F1280W | 28.6 MB | contiene=False | jw01227-o021_t022_miri_f1280w_i2d.fits
        https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f1280w_i2d.fits
-       JWST | MIRI/IMAGE | F770W | 28.5 MB | contiene=False | jw01227-o021_t022_miri_f770w_i2d.fits
-       https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f770w_i2d.fits
-       JWST | NIRCAM/IMAGE | F444W | 750.9 MB | contiene=True | jw01227-o002_t005_nircam_clear-f444w_i2d.fits
-       https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o002_t005_nircam_clear-f444w_i2d.fits
 Euclid: interrogazione...
-[ok] Euclid (IRSA, Q1): 0 file (livelli 2+3), 0 contengono l'oggetto, per livello {} (36 s)
+[ok] Euclid (IRSA, Q1): 0 file (livelli 2+3), 0 contengono l'oggetto, per livello {} (68 s)
 IRSA: interrogazione...
-[ok] IRSA: Spitzer, WISE, 2MASS, Herschel...: 739 file (livelli 2+3), 652 contengono l'oggetto, per livello {'2': 642, '3': 97} (17 s)
+[ok] IRSA: Spitzer, WISE, 2MASS, Herschel...: 739 file (livelli 2+3), 652 contengono l'oggetto, per livello {'2': 642, '3': 97} (12 s)
        SPHEREX_QR2 | SPHEREx | SPHEREx-D3 | ~70.0 MB | contiene=True | level2_2025W40_1A_0545_1D3_spx_l2b-v20-2025-277.fits
        https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2025W40_1A/l2b-v20-2025-277/3/level2_2025W40_1A_0545_1D3_spx_l2b-v20-2025-277.fits
        SPHEREX_QR2 | SPHEREx | SPHEREx-D6 | ~70.0 MB | contiene=True | level2_2025W40_1A_0545_1D6_spx_l2b-v20-2025-277.fits
@@ -34,7 +34,7 @@ IRSA: interrogazione...
        SPHEREX_QR2 | SPHEREx | SPHEREx-D1 | ~70.0 MB | contiene=True | level2_2026W15_2A_0634_3D1_spx_l2b-v24-2026-105.fits
        https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2026W15_2A/l2b-v24-2026-105/1/level2_2026W15_2A_0634_3D1_spx_l2b-v24-2026-105.fits
 Chandra: interrogazione...
-[ok] Chandra (raggi X): 404 file (livelli 2+3), 204 contengono l'oggetto, per livello {'3': 404} (2 s)
+[ok] Chandra (raggi X): 404 file (livelli 2+3), 204 contengono l'oggetto, per livello {'3': 404} (3 s)
        Chandra | ACIS-S | X-ray 0.2-20 keV | 32 kB | contiene=False | science_ao05_cat5_4619_primary_acisf04619N004_cntr_img2.jpg
        https://cdaftp.cfa.harvard.edu/cgi-bin/chaser_ftp_retrieve_file.cgi?filename=science/ao05/cat5/4619/primary/acisf04619N004_cntr_img2.jpg
        Chandra | ACIS-S | X-ray 0.2-20 keV | 2.0 MB | contiene=False | science_ao05_cat5_4619_primary_acisf04619N004_cntr_img2.fits

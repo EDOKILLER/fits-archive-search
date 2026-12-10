@@ -56,7 +56,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.2"
+VERSIONE = "1.3"
 # lista condivisa con Atlante Celeste: oggetti da cercare con calma
 FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
@@ -677,7 +677,7 @@ def completa_verifica(risultati, ra, dec):
 # RISOLUZIONE DEI NOMI: da nome, nome comune (anche italiano) o link di Wikipedia
 # alle coordinate. Più fonti in fila: se una non risponde si passa alla successiva.
 # =============================================================================
-INTESTAZIONI_HTTP = {"User-Agent": "RicercaArchiviFITS/1.2 (programma di astronomia amatoriale)"}
+INTESTAZIONI_HTTP = {"User-Agent": "RicercaArchiviFITS/1.3 (programma di astronomia amatoriale)"}
 TIMEOUT_NOMI = 12                    # secondi per ogni servizio di risoluzione dei nomi
 FILE_OPENNGC = "openngc_compatto.csv"
 URL_SESAME = ["https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/SNV?",
@@ -1708,8 +1708,7 @@ class App(tk.Tk):
                 else:
                     ra, dec = coordinate
                 cart = nome_cartella_oggetto(nome_visibile) if nome else f"RA{ra:07.3f}_DEC{dec:+07.3f}"
-                nome = nome_visibile
-                self.coda.put(("oggetto", {"nome": nome or cart, "cartella": cart, "ra": ra, "dec": dec}))
+                self.coda.put(("oggetto", {"nome": nome_visibile or cart, "cartella": cart, "ra": ra, "dec": dec}))
                 stati = {}
                 with ThreadPoolExecutor(max_workers=len(archivi)) as ex:
                     futuri = {ex.submit(FUNZIONI_ARCHIVI[k], ra, dec, raggio, livelli,
