@@ -10,8 +10,8 @@
 set -e
 cd "$(dirname "$(readlink -f "$0")")"
 
-if [ ! -f ricerca_archivi.py ]; then
-    echo "ERRORE: ricerca_archivi.py non è in questa cartella ($(pwd))."
+if [ ! -f ricerca_archivi.py ] || [ ! -f openngc_compatto.csv ]; then
+    echo "ERRORE: ricerca_archivi.py e openngc_compatto.csv devono essere in questa cartella ($(pwd))."
     exit 1
 fi
 
@@ -29,6 +29,7 @@ python -m pip install numpy astropy astroquery pyvo requests keyring pyinstaller
 echo "=== 3/4  Creazione dell'eseguibile (qualche minuto) ==="
 pyinstaller --noconfirm --clean --onefile --windowed \
     --name RicercaArchiviFITS \
+    --add-data "openngc_compatto.csv:." \
     --collect-all astropy \
     --collect-all astroquery \
     --collect-all pyvo \

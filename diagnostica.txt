@@ -1,41 +1,84 @@
 Traceback (most recent call last):
-  File "ricerca_archivi.py", line 1618, in diagnostica
+  File "ricerca_archivi.py", line 2036, in diagnostica
     ris = completa_verifica(FUNZIONI_ARCHIVI[chiave](ra, dec, 1 / 60, [2, 3], print), ra, dec)
                             ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "ricerca_archivi.py", line 581, in cerca_chandra
-    scala = _val(r, "imgscale")
-  File "ricerca_archivi.py", line 399, in _val
-    return v.item() if hasattr(v, "item") and not isinstance(v, str) else v
-           ~~~~~~^^
-ValueError: can only convert an array of size 1 to a Python scalar
-DIAGNOSTICA Ricerca archivi FITS - 2026-10-29 16:28
-[ERRORE] Sesame: Nome 'NGC 346' non risolto. Controlla la connessione o incolla le coordinate da Wikipedia.
-Sesame: All Sesame queries failed. Unable to retrieve coordinates. See errors per URL below: 
-SIMBAD: Unable to access the capabilities endpoint at:
+  File "ricerca_archivi.py", line 537, in cerca_irsa
+    tab = _sia_irsa(ra, dec, raggio_deg, None, log, "IRSA")
+  File "ricerca_archivi.py", line 479, in _sia_irsa
+    svc = pyvo.dal.SIA2Service(URL_IRSA_SIA)
+  File "pyvo/dal/sia2.py", line 186, in __init__
+    for cap in self.capabilities:
+               ^^^^^^^^^^^^^^^^^
+  File "astropy/utils/decorators.py", line 949, in __get__
+    val = self.fget(obj)
+  File "pyvo/dal/vosi.py", line 175, in capabilities
+    return vosi.parse_capabilities(self._capabilities().read)
+                                   ~~~~~~~~~~~~~~~~~~^^
+  File "pyvo/utils/decorators.py", line 9, in wrapper
+    raw = func(*args, **kwargs)
+  File "pyvo/dal/vosi.py", line 171, in _capabilities
+    return self._get_endpoint('capabilities')
+           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "pyvo/dal/vosi.py", line 122, in _get_endpoint
+    raise DALServiceError(
+        self._build_error_message(endpoint, attempted_urls))
+pyvo.dal.exceptions.DALServiceError: Unable to access the capabilities endpoint at:
+- https://irsa.ipac.caltech.edu/SIA/capabilities: Connection failed (Possible causes: incorrect URL, DNS issue, or service is down)
+
+This could mean:
+1. The service URL is incorrect
+2. The service is temporarily unavailable
+3. The service doesn't support this protocol
+4. If a 503 was encountered, retry after the suggested delay.
+
+Traceback (most recent call last):
+  File "ricerca_archivi.py", line 2036, in diagnostica
+    ris = completa_verifica(FUNZIONI_ARCHIVI[chiave](ra, dec, 1 / 60, [2, 3], print), ra, dec)
+                            ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "ricerca_archivi.py", line 590, in cerca_chandra
+    if rc is not None and dc is not None and scala and len(assi) >= 2:
+                                             ^^^^^
+ValueError: The truth value of an array with more than one element is ambiguous. Use a.any() or a.all()
+DIAGNOSTICA Ricerca archivi FITS - 2026-10-31 13:07
+Risoluzione dei nomi: ogni fonte provata da sola
+[ok] cerca_catalogo_incluso('NGC 346') -> 14.7710 -72.1771  NGC 346 — catalogo OpenNGC incluso nel programma  (0.1 s)
+[ok] cerca_soprannome('Pillars of Creation') -> 274.7196 -13.8394  Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma  (0.0 s)
+[ok] cerca_sesame('NGC 346') -> 14.7683 -72.1775  NGC   346 — Sesame (vizier.cfa.harvard.edu)  (13.1 s)
+[ERRORE] cerca_sesame('Pillars of Creation'): LookupError: cds.unistra.fr: URLError <urlopen error timed out>; vizier.cfa.harvard.edu: TimeoutError The read operation timed out (24.8 s)
+[ok] cerca_ned('NGC 346') -> 14.7710 -72.1771  NGC 0346 — NED  (2.0 s)
+[ERRORE] cerca_wikipedia('Pilastri della Creazione'): LookupError: le voci trovate non hanno coordinate celesti (1.0 s)
+[ok] cerca_wikipedia('Eagle Nebula') -> 274.7000 -13.8067  Nebulosa Aquila — Wikidata  (1.2 s)
+[ERRORE] cerca_wikipedia('https://en.wikipedia.org/wiki/Pillars_of_Creation'): LookupError: la voce «Pillars of Creation» non contiene coordinate (0.8 s)
+[ERRORE] cerca_simbad('NGC 346'): DALServiceError: Unable to access the capabilities endpoint at:
+- https://simbad.cds.unistra.fr/simbad/sim-tap/capabilities: Connection failed (Possible causes: incorrect URL, DNS issue, or service is down)
+
+This coul (137.2 s)
+[ok] risolvi_nome('NGC 346') -> 14.77100 -72.17711 (NGC 346 — catalogo OpenNGC incluso nel programma)
 MAST: interrogazione (livelli [2, 3])...
-MAST: 290 osservazioni pubbliche con immagini
+MAST: 263 osservazioni pubbliche con immagini
 MAST: lettura delle dimensioni dei file (6 blocchi in parallelo)...
-[ok] MAST: JWST, HST, GALEX, Swift, Pan-STARRS: 290 file (livelli 2+3), 139 contengono l'oggetto, per livello {'3': 283, '2': 7} (52 s)
+[ok] MAST: JWST, HST, GALEX, Swift, Pan-STARRS: 263 file (livelli 2+3), 142 contengono l'oggetto, per livello {'3': 256, '2': 7} (85 s)
        JWST | MIRI/IMAGE | F560W | 28.6 MB | contiene=False | jw01227-o021_t022_miri_f560w_i2d.fits
        https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f560w_i2d.fits
-       JWST | MIRI/IMAGE | F1280W | 28.6 MB | contiene=False | jw01227-o021_t022_miri_f1280w_i2d.fits
-       https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f1280w_i2d.fits
        JWST | MIRI/IMAGE | F770W | 28.5 MB | contiene=False | jw01227-o021_t022_miri_f770w_i2d.fits
        https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f770w_i2d.fits
+       JWST | MIRI/IMAGE | F1280W | 28.6 MB | contiene=False | jw01227-o021_t022_miri_f1280w_i2d.fits
+       https://mast.stsci.edu/api/v0.1/Download/file?uri=mast:JWST/product/jw01227-o021_t022_miri_f1280w_i2d.fits
 Euclid: interrogazione...
-[ok] Euclid (IRSA, Q1): 0 file (livelli 2+3), 0 contengono l'oggetto, per livello {} (4 s)
-IRSA: interrogazione...
-[ok] IRSA: Spitzer, WISE, 2MASS, Herschel...: 695 file (livelli 2+3), 608 contengono l'oggetto, per livello {'2': 576, '3': 119} (16 s)
-       SPHEREX_QR2 | SPHEREx | SPHEREx-D6 | ~70.0 MB | contiene=True | level2_2025W40_1A_0545_1D6_spx_l2b-v20-2025-277.fits
-       https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2025W40_1A/l2b-v20-2025-277/6/level2_2025W40_1A_0545_1D6_spx_l2b-v20-2025-277.fits
-       SPHEREX_QR2 | SPHEREx | SPHEREx-D3 | ~70.0 MB | contiene=True | level2_2025W40_1A_0545_1D3_spx_l2b-v20-2025-277.fits
-       https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2025W40_1A/l2b-v20-2025-277/3/level2_2025W40_1A_0545_1D3_spx_l2b-v20-2025-277.fits
-       SPHEREX_QR2 | SPHEREx | SPHEREx-D1 | ~70.0 MB | contiene=True | level2_2026W15_2A_0634_3D1_spx_l2b-v24-2026-105.fits
-       https://irsa.ipac.caltech.edu/ibe/data/spherex/qr2/level2/2026W15_2A/l2b-v24-2026-105/1/level2_2026W15_2A_0634_3D1_spx_l2b-v24-2026-105.fits
+[ok] Euclid (IRSA, Q1): 0 file (livelli 2+3), 0 contengono l'oggetto, per livello {} (6 s)
+[ERRORE] IRSA: Spitzer, WISE, 2MASS, Herschel...: DALServiceError: Unable to access the capabilities endpoint at:
+- https://irsa.ipac.caltech.edu/SIA/capabilities: Connection failed (Possible causes: incorrect URL, DNS issue, or service is down)
+
+This could mean:
+1. The service URL is incorrect
+2. The service is temporarily unavailable
+3. The service doesn't support this protocol
+4. If a 503 was encountered, retry after the suggested delay.
+
 Chandra: interrogazione...
-[ERRORE] Chandra (raggi X): ValueError: can only convert an array of size 1 to a Python scalar
+[ERRORE] Chandra (raggi X): ValueError: The truth value of an array with more than one element is ambiguous. Use a.any() or a.all()
 ESO: interrogazione...
-[ok] ESO, telescopi a terra (VLT, VISTA, VST): 367 file (livelli 2+3), 320 contengono l'oggetto, per livello {'2': 337, '3': 30} (3 s)
+[ok] ESO, telescopi a terra (VLT, VISTA, VST): 365 file (livelli 2+3), 320 contengono l'oggetto, per livello {'2': 335, '3': 30} (1 s)
        VISTA | VIRCAM | Ks | ~80.0 MB | contiene=False | ADP.2019-08-01T08_09_28.669.fits
        https://dataportal.eso.org/dataportal_new/file/ADP.2019-08-01T08%3A09%3A28.669
        VISTA | VIRCAM | Ks | ~86.6 MB | contiene=True | ADP.2025-12-09T09_08_02.100.fits

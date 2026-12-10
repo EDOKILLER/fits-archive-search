@@ -56,6 +56,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
+VERSIONE = "1.1"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
 CARTELLA_RICERCHE = "_ricerche_archivi"
 
@@ -396,7 +397,12 @@ def _val(riga, *nomi, predefinito=None):
             continue
         if isinstance(v, str) and v.strip() in ("", "--", "nan", "None"):
             continue
-        return v.item() if hasattr(v, "item") and not isinstance(v, str) else v
+        if hasattr(v, "item") and not isinstance(v, str):
+            try:
+                return v.item()
+            except ValueError:           # colonna con più valori (es. imgscale di Chandra)
+                return v
+        return v
     return predefinito
 
 
@@ -582,7 +588,9 @@ def cerca_chandra(ra, dec, raggio_deg, livelli, log):
         assi = [int(x) for x in re.findall(r"\d+", str(_val(r, "naxis", predefinito="")))]
         s_region = None
         if rc is not None and dc is not None and scala and len(assi) >= 2:
-            s_region = f"BOX ICRS {rc} {dc} {assi[0] * abs(float(scala))} {assi[1] * abs(float(scala))}"
+            sc = np.abs(np.ravel(np.asarray(scala, dtype=float)))
+            sx, sy = (sc[0], sc[1] if len(sc) > 1 else sc[0])
+            s_region = f"BOX ICRS {rc} {dc} {assi[0] * sx} {assi[1] * sy}"
         q = urllib.parse.urlparse(url)
         nome = urllib.parse.parse_qs(q.query).get("filename", [q.path.split("/")[-1]])[0]
         if not nome or "." not in nome:
@@ -655,37 +663,407 @@ def completa_verifica(risultati, ra, dec):
     return risultati
 
 
-def risolvi_nome(nome):
-    """Coordinate dal nome: prima Sesame (CDS) con attesa fino a 30 s,
-    poi SIMBAD come riserva. Solleva ValueError se nessuno risponde."""
+# =============================================================================
+# RISOLUZIONE DEI NOMI: da nome, nome comune (anche italiano) o link di Wikipedia
+# alle coordinate. Più fonti in fila: se una non risponde si passa alla successiva.
+# =============================================================================
+INTESTAZIONI_HTTP = {"User-Agent": "RicercaArchiviFITS/1.1 (programma di astronomia amatoriale)"}
+TIMEOUT_NOMI = 12                    # secondi per ogni servizio di risoluzione dei nomi
+FILE_OPENNGC = "openngc_compatto.csv"
+URL_SESAME = ["https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/SNV?",
+              "http://vizier.cfa.harvard.edu/viz-bin/nph-sesame/-oI/SNV?"]
+URL_NED_LOOKUP = "https://ned.ipac.caltech.edu/srs/ObjectLookup"
+URL_WIKIDATA = "https://www.wikidata.org/w/api.php"
+
+# Soprannomi famosi che i cataloghi non conoscono (o conoscono con un altro nome).
+# Valore: un nome di catalogo da cercare, oppure coordinate (RA, Dec in gradi) e una descrizione.
+SOPRANNOMI = {
+    "pillars of creation": ((274.71958, -13.83944), "Pilastri della Creazione, nella Nebulosa Aquila (M 16)"),
+    "pilastri della creazione": "pillars of creation",
+    "colonne della creazione": "pillars of creation",
+    "hubble deep field": ((189.20583, 62.21611), "Hubble Deep Field (HDF Nord)"),
+    "hdf": "hubble deep field",
+    "hubble ultra deep field": ((53.1625, -27.79139), "Hubble Ultra Deep Field"),
+    "hudf": "hubble ultra deep field",
+    "horsehead nebula": ((85.24583, -2.45833), "Nebulosa Testa di Cavallo (Barnard 33)"),
+    "nebulosa testa di cavallo": "horsehead nebula",
+    "testa di cavallo": "horsehead nebula",
+    "barnard 33": "horsehead nebula",
+    "cartwheel galaxy": ((9.42125, -33.71639), "Galassia Ruota di Carro (ESO 350-40)"),
+    "galassia ruota di carro": "cartwheel galaxy",
+    "cosmic cliffs": "NGC 3324",
+    "scogliere cosmiche": "NGC 3324",
+    "southern ring nebula": "NGC 3132",
+    "southern ring": "NGC 3132",
+    "nebulosa anello del sud": "NGC 3132",
+    "anello del sud": "NGC 3132",
+    "stephan's quintet": "NGC 7318",
+    "stephans quintet": "NGC 7318",
+    "quintetto di stephan": "NGC 7318",
+    "phantom galaxy": "M 74",
+    "galassia fantasma": "M 74",
+    # nomi italiani dei Messier e degli oggetti più noti
+    "nebulosa aquila": "M 16", "nebulosa dell'aquila": "M 16",
+    "nebulosa di orione": "M 42", "grande nebulosa di orione": "M 42",
+    "nebulosa granchio": "M 1", "nebulosa del granchio": "M 1",
+    "galassia di andromeda": "M 31", "andromeda": "M 31",
+    "galassia del triangolo": "M 33",
+    "nebulosa anello": "M 57", "nebulosa ad anello": "M 57",
+    "nebulosa laguna": "M 8", "nebulosa della laguna": "M 8",
+    "nebulosa trifida": "M 20",
+    "nebulosa omega": "M 17", "nebulosa cigno": "M 17",
+    "nebulosa manubrio": "M 27",
+    "galassia vortice": "M 51", "galassia whirlpool": "M 51",
+    "galassia sombrero": "M 104",
+    "galassia girandola": "M 101",
+    "galassia sigaro": "M 82",
+    "galassia di bode": "M 81",
+    "pleiadi": "M 45",
+    "presepe": "M 44",
+    "nebulosa carena": "NGC 3372", "nebulosa della carena": "NGC 3372",
+    "nebulosa tarantola": "NGC 2070",
+    "nebulosa elica": "NGC 7293",
+    "nebulosa occhio di gatto": "NGC 6543",
+    "nebulosa nord america": "NGC 7000", "nebulosa nordamerica": "NGC 7000",
+    "nebulosa rosetta": "NGC 2237",
+    "nebulosa velo": "NGC 6960",
+}
+
+_CATALOGO_NGC = None
+
+
+def percorso_dati(nome):
+    """File di dati accanto al programma (o dentro l'eseguibile PyInstaller)."""
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / nome
+
+
+def _sessagesimale_deg(testo, ore):
+    t = testo.strip()
+    segno = -1 if t.startswith("-") else 1
+    parti = [float(x) for x in t.lstrip("+-").split(":")] + [0, 0]
+    v = parti[0] + parti[1] / 60 + parti[2] / 3600
+    return segno * v * (15 if ore else 1)
+
+
+def catalogo_openngc():
+    """Catalogo OpenNGC (NGC, IC, Messier, nomi comuni) incluso: funziona senza Internet."""
+    global _CATALOGO_NGC
+    if _CATALOGO_NGC is None:
+        righe = []
+        p = percorso_dati(FILE_OPENNGC)
+        if p.exists():
+            with open(p, encoding="utf-8") as f:
+                for r in csv.DictReader((x for x in f if not x.startswith("#")), delimiter=";"):
+                    try:
+                        r["ra_deg"] = _sessagesimale_deg(r["ra"], True)
+                        r["dec_deg"] = _sessagesimale_deg(r["dec"], False)
+                    except (ValueError, IndexError):
+                        continue
+                    righe.append(r)
+        _CATALOGO_NGC = righe
+    return _CATALOGO_NGC
+
+
+def _chiave_nome(testo):
+    """Forma confrontabile di un nome: minuscole, senza accenti, 'the' e punteggiatura."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(testo)).encode("ascii", "ignore").decode().lower()
+    t = t.replace("’", "'").strip()
+    t = re.sub(r"^(the|la|il|lo|l')\s*", "", t)
+    return re.sub(r"[^a-z0-9']+", " ", t).strip()
+
+
+def _nome_leggibile(r):
+    n = re.sub(r"^(NGC|IC)0*(\d+)(.*)$", r"\1 \2\3", r["nome"])
+    parti = []
+    if r.get("messier"):
+        parti.append(f"M {int(r['messier'])}")
+    parti.append(n)
+    t = " / ".join(parti)
+    return t + (f" ({r['nomi_comuni'].split(',')[0]})" if r.get("nomi_comuni") else "")
+
+
+def cerca_catalogo_incluso(nome):
+    """Cerca nel catalogo OpenNGC incluso: M 16, Messier 16, NGC 6611, IC 4703,
+    oppure un nome comune inglese (Eagle Nebula). Restituisce (ra, dec, descrizione) o None."""
+    cat = catalogo_openngc()
+    if not cat:
+        return None
+    s = re.sub(r"[\s_\-.]+", "", str(nome).upper())
+    m = re.match(r"^(?:M|MESSIER)(\d{1,3})$", s)
+    if m:
+        cand = [r for r in cat if r.get("messier") and int(r["messier"]) == int(m.group(1))]
+    else:
+        m = re.match(r"^(NGC|IC)(\d{1,4})([A-Z]?)$", s)
+        if m:
+            codice = f"{m.group(1)}{int(m.group(2)):04d}{m.group(3)}"
+            cand = [r for r in cat if r["nome"] == codice]
+        else:
+            k = _chiave_nome(nome)
+            if len(k) < 3:
+                return None
+            cand = [r for r in cat if r.get("nomi_comuni") and
+                    any(_chiave_nome(c) == k for c in r["nomi_comuni"].split(","))]
+    if not cand:
+        return None
+
+    def importanza(r):
+        try:
+            asse = float(r.get("asse_maggiore_arcmin") or 0)
+        except ValueError:
+            asse = 0
+        return (bool(r.get("messier")), asse)
+    r = max(cand, key=importanza)
+    return r["ra_deg"], r["dec_deg"], f"{_nome_leggibile(r)} — catalogo OpenNGC incluso nel programma"
+
+
+def cerca_soprannome(nome):
+    """Soprannomi famosi e nomi italiani (tabella SOPRANNOMI)."""
+    k = _chiave_nome(nome)
+    v = SOPRANNOMI.get(k)
+    for _ in range(3):                    # i rimandi tra soprannomi
+        if isinstance(v, str) and _chiave_nome(v) in SOPRANNOMI:
+            v = SOPRANNOMI[_chiave_nome(v)]
+    if v is None:
+        return None
+    if isinstance(v, tuple):
+        (ra, dec), descr = v
+        return ra, dec, f"{descr} — tabella dei soprannomi del programma"
+    r = cerca_catalogo_incluso(v)
+    if r:
+        return r[0], r[1], f"«{nome.strip()}» = {r[2]}"
+    return None
+
+
+def _scarica_testo(url, dati=None, timeout=TIMEOUT_NOMI):
+    req = urllib.request.Request(url, data=dati, headers=INTESTAZIONI_HTTP)
+    with urllib.request.urlopen(req, timeout=timeout) as f:
+        return f.read().decode("utf-8", "replace")
+
+
+def leggi_risposta_sesame(testo):
+    """Dalla risposta testuale di Sesame: (ra, dec, nome) oppure None."""
+    m = re.search(r"^%J\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)", testo, re.M)
+    if not m:
+        return None
+    n = re.search(r"^%I\.0\s+(.+)$", testo, re.M)
+    return float(m.group(1)), float(m.group(2)), (n.group(1).strip() if n else "")
+
+
+def cerca_sesame(nome):
+    """Sesame (SIMBAD + NED + VizieR): server del CDS e poi mirror di Harvard."""
+    errori = []
+    for base in URL_SESAME:
+        host = urllib.parse.urlparse(base).hostname
+        try:
+            r = leggi_risposta_sesame(_scarica_testo(base + urllib.parse.quote(nome)))
+            if r:
+                return r[0], r[1], f"{r[2] or nome} — Sesame ({host})"
+            errori.append(f"{host}: nome sconosciuto")
+        except Exception as e:
+            errori.append(f"{host}: {type(e).__name__} {str(e)[:80]}")
+    raise LookupError("; ".join(errori))
+
+
+def leggi_risposta_ned(testo):
+    d = json.loads(testo)
+    pos = (d.get("Preferred") or {}).get("Position") or {}
+    if pos.get("RA") is None or pos.get("Dec") is None:
+        return None
+    nome = ((d.get("Preferred") or {}).get("Name")) or ((d.get("Interpreted") or {}).get("Name")) or ""
+    return float(pos["RA"]), float(pos["Dec"]), nome
+
+
+def cerca_ned(nome):
+    """NED (NASA/IPAC, Caltech): soprattutto galassie."""
+    dati = urllib.parse.urlencode({"json": json.dumps({"name": {"v": nome}})}).encode()
+    r = leggi_risposta_ned(_scarica_testo(URL_NED_LOOKUP, dati))
+    if not r:
+        raise LookupError("nome sconosciuto")
+    return r[0], r[1], f"{r[2] or nome} — NED"
+
+
+def link_wikipedia(testo):
+    """(lingua, titolo) se il testo è un link di Wikipedia, altrimenti None."""
+    m = re.match(r"^\s*https?://([a-z\-]+)(?:\.m)?\.wikipedia\.org/wiki/([^#?\s]+)", str(testo))
+    if not m:
+        return None
+    return m.group(1), urllib.parse.unquote(m.group(2)).replace("_", " ")
+
+
+def _quantita(entita, proprieta):
+    try:
+        return float(entita["claims"][proprieta][0]["mainsnak"]["datavalue"]["value"]["amount"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def _riferimenti(entita, proprieta):
+    out = []
+    for c in (entita.get("claims", {}).get(proprieta) or []):
+        try:
+            out.append(c["mainsnak"]["datavalue"]["value"]["id"])
+        except (KeyError, TypeError):
+            pass
+    return out
+
+
+def coordinate_wikidata(entita):
+    """RA/Dec (P6257/P6258) di un elemento Wikidata, oppure None."""
+    ra, dec = _quantita(entita, "P6257"), _quantita(entita, "P6258")
+    return (ra % 360, dec) if ra is not None and dec is not None else None
+
+
+def _etichetta(entita, lingua="it"):
+    lab = entita.get("labels", {})
+    for l in (lingua, "en", "it"):
+        if l in lab:
+            return lab[l]["value"]
+    return entita.get("id", "")
+
+
+def _entita_wikidata(**parametri):
+    q = {"action": "wbgetentities", "format": "json", "props": "claims|labels|sitelinks", "languages": "it|en"}
+    q.update(parametri)
+    d = json.loads(_scarica_testo(URL_WIKIDATA + "?" + urllib.parse.urlencode(q)))
+    return [e for e in d.get("entities", {}).values() if "missing" not in e]
+
+
+def _da_entita(entita, lingua="it"):
+    """Coordinate dell'elemento o, se mancano, dell'oggetto di cui fa parte (P361)."""
+    c = coordinate_wikidata(entita)
+    if c:
+        return c[0], c[1], f"{_etichetta(entita, lingua)} — Wikidata"
+    genitori = _riferimenti(entita, "P361") + _riferimenti(entita, "P706")
+    if genitori:
+        for g in _entita_wikidata(ids="|".join(genitori[:5])):
+            c = coordinate_wikidata(g)
+            if c:
+                return c[0], c[1], (f"{_etichetta(entita, lingua)}: coordinate di «{_etichetta(g, lingua)}», "
+                                    f"di cui fa parte — Wikidata")
+    return None
+
+
+def coordinate_wikitesto(testo):
+    """Coordinate dai modelli {{RA|h|m|s}} e {{DEC|g|m|s}} del testo di una voce di Wikipedia."""
+    mr = re.search(r"\{\{\s*RA\s*\|\s*([\d.]+)\s*\|\s*([\d.]*)\s*\|?\s*([\d.]*)", testo, re.I)
+    md = re.search(r"\{\{\s*DEC\s*\|\s*([+\-−–]?\s*[\d.]+)\s*\|\s*([\d.]*)\s*\|?\s*([\d.]*)", testo, re.I)
+    if not (mr and md):
+        return None
+    f = lambda x: float(x) if x else 0.0
+    ra = (f(mr.group(1)) + f(mr.group(2)) / 60 + f(mr.group(3)) / 3600) * 15
+    g = md.group(1).replace("−", "-").replace("–", "-").replace(" ", "")
+    neg = g.startswith("-")
+    dec = abs(f(g)) + f(md.group(2)) / 60 + f(md.group(3)) / 3600
+    return ra, -dec if neg else dec
+
+
+def cerca_wikipedia(testo):
+    """Da un link di Wikipedia (o da un nome cercato su Wikidata in italiano e
+    inglese) alle coordinate: Wikidata, poi il testo della voce, poi l'oggetto 'genitore'."""
+    lw = link_wikipedia(testo)
+    if lw:
+        lingua, titolo = lw
+        entita = _entita_wikidata(sites=f"{lingua}wiki", titles=titolo, normalize=1)
+        for e in entita:
+            r = _da_entita(e, lingua)
+            if r and "fa parte" not in r[2]:
+                return r
+        # coordinate scritte nella voce (modelli RA/DEC)
+        try:
+            q = {"action": "parse", "page": titolo, "prop": "wikitext", "format": "json", "redirects": 1}
+            d = json.loads(_scarica_testo(f"https://{lingua}.wikipedia.org/w/api.php?" + urllib.parse.urlencode(q)))
+            c = coordinate_wikitesto(d.get("parse", {}).get("wikitext", {}).get("*", ""))
+            if c:
+                return c[0], c[1], f"{titolo} — voce di Wikipedia ({lingua})"
+        except Exception:
+            pass
+        for e in entita:
+            r = _da_entita(e, lingua)
+            if r:
+                return r
+        raise LookupError(f"la voce «{titolo}» non contiene coordinate")
+    trovati = []
+    for lingua in ("it", "en"):
+        q = {"action": "wbsearchentities", "search": str(testo), "language": lingua, "uselang": lingua,
+             "type": "item", "limit": 7, "format": "json"}
+        d = json.loads(_scarica_testo(URL_WIKIDATA + "?" + urllib.parse.urlencode(q)))
+        for x in d.get("search", []):
+            if x["id"] not in trovati:
+                trovati.append(x["id"])
+        if trovati:
+            break
+    if not trovati:
+        raise LookupError("nessuna voce trovata")
+    entita = {e["id"]: e for e in _entita_wikidata(ids="|".join(trovati[:10]))}
+    for qid in trovati:                    # prima chi ha coordinate proprie, nell'ordine di Wikidata
+        e = entita.get(qid)
+        if e and coordinate_wikidata(e):
+            return _da_entita(e)
+    for qid in trovati:
+        e = entita.get(qid)
+        r = _da_entita(e) if e else None
+        if r:
+            return r
+    raise LookupError("le voci trovate non hanno coordinate celesti")
+
+
+def cerca_simbad(nome):
+    from astroquery.simbad import Simbad
     from astropy.coordinates import SkyCoord
     import astropy.units as u
+    Simbad.TIMEOUT = TIMEOUT_NOMI
+    t = Simbad.query_object(nome)
+    if t is None or not len(t):
+        raise LookupError("oggetto non trovato")
+    nomi = {c.lower(): c for c in t.colnames}
+    try:
+        return float(t[nomi["ra"]][0]), float(t[nomi["dec"]][0]), f"{nome} — SIMBAD"
+    except (TypeError, ValueError, KeyError):
+        c = SkyCoord(str(t[nomi["ra"]][0]), str(t[nomi["dec"]][0]), unit=(u.hourangle, u.deg))
+        return float(c.ra.deg), float(c.dec.deg), f"{nome} — SIMBAD"
+
+
+def risolvi_nome(nome, log=None):
+    """Coordinate di un oggetto dal nome. Prova in ordine:
+      link di Wikipedia -> soprannomi e nomi italiani -> catalogo OpenNGC incluso
+      -> Sesame (CDS, poi Harvard) -> NED -> Wikidata/Wikipedia -> SIMBAD.
+    Restituisce (ra, dec, descrizione della fonte); solleva ValueError con
+    l'elenco dei tentativi se nessuna fonte lo conosce."""
+    log = log or (lambda m: None)
+    testo = str(nome).strip()
+    try:
+        ra, dec = leggi_coordinate(testo)
+        return ra, dec, "coordinate scritte nel campo del nome"
+    except ValueError:
+        pass
+    if link_wikipedia(testo):
+        fonti = [("Wikipedia/Wikidata", cerca_wikipedia)]
+    else:
+        fonti = [("soprannomi del programma", cerca_soprannome),
+                 ("catalogo OpenNGC incluso", cerca_catalogo_incluso),
+                 ("Sesame (CDS / Harvard)", cerca_sesame),
+                 ("NED", cerca_ned),
+                 ("Wikidata / Wikipedia", cerca_wikipedia),
+                 ("SIMBAD", cerca_simbad)]
     errori = []
-    try:
-        from astropy.utils.data import conf
-        with conf.set_temp("remote_timeout", 30):
-            c = SkyCoord.from_name(nome)
-        return float(c.icrs.ra.deg), float(c.icrs.dec.deg)
-    except Exception as e:
-        errori.append(f"Sesame: {str(e).splitlines()[0][:150]}")
-    try:
-        from astroquery.simbad import Simbad
-        Simbad.TIMEOUT = 30
-        t = Simbad.query_object(nome)
-        if t is not None and len(t):
-            nomi = {c.lower(): c for c in t.colnames}
-            if "ra" in nomi and t[nomi["ra"]].unit not in (None, "\"h:m:s\""):
-                try:
-                    return float(t[nomi["ra"]][0]), float(t[nomi["dec"]][0])
-                except (TypeError, ValueError):
-                    pass
-            c = SkyCoord(str(t[nomi["ra"]][0]), str(t[nomi["dec"]][0]), unit=(u.hourangle, u.deg))
-            return float(c.ra.deg), float(c.dec.deg)
-        errori.append("SIMBAD: oggetto non trovato")
-    except Exception as e:
-        errori.append(f"SIMBAD: {str(e).splitlines()[0][:150]}")
-    raise ValueError(f"Nome '{nome}' non risolto. Controlla la connessione o incolla le coordinate "
-                     f"da Wikipedia.\n" + "\n".join(errori))
+    for etichetta, funzione in fonti:
+        t0 = time.time()
+        try:
+            r = funzione(testo)
+        except Exception as e:
+            errori.append(f"  {etichetta}: {type(e).__name__}: {str(e).splitlines()[0][:160] if str(e) else ''}")
+            log(f"  {etichetta}: non risolto ({time.time() - t0:.0f} s)")
+            continue
+        if r:
+            ra, dec, descr = r
+            _controlla(ra, dec)
+            return float(ra), float(dec), descr
+        errori.append(f"  {etichetta}: nome sconosciuto")
+        log(f"  {etichetta}: nome sconosciuto")
+    raise ValueError(f"Non trovo le coordinate di «{testo}».\n\nTentativi:\n" + "\n".join(errori) +
+                     "\n\nProva con un nome di catalogo (M 16, NGC 6611), con il link della voce di "
+                     "Wikipedia, oppure incolla le coordinate nel campo «Coordinate».")
 
 
 def verifica_wcs(percorso, ra, dec):
@@ -1011,7 +1389,7 @@ class App(tk.Tk):
         # --- riga 2: ricerca
         rc = ttk.LabelFrame(radice, text="Ricerca", padding=8)
         rc.pack(fill=tk.X, pady=8)
-        ttk.Label(rc, text="Oggetto (nome):").grid(row=0, column=0, sticky="w")
+        ttk.Label(rc, text="Oggetto (nome, soprannome o link di Wikipedia):").grid(row=0, column=0, sticky="w")
         self.var_nome = tk.StringVar(value=self.cfg.get("ultimo_nome", ""))
         e_nome = ttk.Entry(rc, textvariable=self.var_nome, width=22)
         e_nome.grid(row=0, column=1, sticky="ew", padx=6)
@@ -1209,12 +1587,16 @@ class App(tk.Tk):
 
         def lavoro():
             try:
+                lw = link_wikipedia(nome) if nome else None
+                nome_visibile = lw[1] if lw else nome
                 if coordinate is None:
-                    self.coda.put(("log", f"Risoluzione del nome '{nome}' (Sesame/CDS)..."))
-                    ra, dec = risolvi_nome(nome)
+                    self.coda.put(("log", f"Ricerca delle coordinate di «{nome_visibile}»..."))
+                    ra, dec, fonte = risolvi_nome(nome, lambda m: self.coda.put(("log", m)))
+                    self.coda.put(("log", f"Trovato: {fonte}\n  {formatta_coordinate(ra, dec)}"))
                 else:
                     ra, dec = coordinate
-                cart = nome_cartella_oggetto(nome) if nome else f"RA{ra:07.3f}_DEC{dec:+07.3f}"
+                cart = nome_cartella_oggetto(nome_visibile) if nome else f"RA{ra:07.3f}_DEC{dec:+07.3f}"
+                nome = nome_visibile
                 self.coda.put(("oggetto", {"nome": nome or cart, "cartella": cart, "ra": ra, "dec": dec}))
                 stati = {}
                 with ThreadPoolExecutor(max_workers=len(archivi)) as ex:
@@ -1585,6 +1967,28 @@ def autotest():
             verifica("%%%%20" in bat.read_text(encoding="utf-8"), "script .bat")
             scrivi_csv(Path(d) / "r" / "t.csv", righe, "NGC 346", 14.77, -72.17, Path(d), "NGC_346")
             verifica((Path(d) / "r" / "t.csv").stat().st_size > 100, "tabella CSV")
+        r = cerca_catalogo_incluso("M16")
+        verifica(r is not None and abs(r[0] - 274.70) < 0.05 and abs(r[1] + 13.81) < 0.05, f"catalogo incluso: M16 -> {r and r[2]}")
+        r2 = cerca_catalogo_incluso("ngc 346")
+        verifica(r2 is not None and abs(r2[0] - 14.77) < 0.05, "catalogo incluso: NGC 346")
+        r3 = cerca_catalogo_incluso("Eagle Nebula")
+        verifica(r3 is not None and abs(r3[0] - 274.7) < 0.1, "catalogo incluso: nome comune 'Eagle Nebula'")
+        for n in ("Pillars of Creation", "pilastri della creazione", "Nebulosa di Orione", "Cosmic Cliffs"):
+            verifica(cerca_soprannome(n) is not None, f"soprannome '{n}' -> {cerca_soprannome(n)}")
+        ra_p, dec_p, _ = risolvi_nome("Pillars of Creation")
+        verifica(abs(ra_p - 274.72) < 0.01 and abs(dec_p + 13.84) < 0.01, "risolvi_nome('Pillars of Creation') senza rete")
+        verifica(link_wikipedia("https://en.wikipedia.org/wiki/Pillars_of_Creation") == ("en", "Pillars of Creation")
+                 and link_wikipedia("https://it.m.wikipedia.org/wiki/Nebulosa_Aquila#Storia") == ("it", "Nebulosa Aquila"),
+                 "link di Wikipedia")
+        verifica(leggi_risposta_sesame("# M 16\n%J 274.7000 -13.8070 = 18 18 48.00 -13 48 25.2\n%I.0 M  16\n")[:2]
+                 == (274.7, -13.807), "risposta di Sesame")
+        verifica(leggi_risposta_ned('{"Preferred": {"Name": "MESSIER 016", "Position": {"RA": 274.7, "Dec": -13.8}}}')[:2]
+                 == (274.7, -13.8), "risposta di NED")
+        c = coordinate_wikitesto("| ra = {{RA|18|18|48}}\n| dec = {{DEC|−13|49|}}")
+        verifica(c and abs(c[0] - 274.7) < 1e-6 and abs(c[1] + 13.81667) < 1e-4, "coordinate dal testo di Wikipedia")
+        e = {"claims": {"P6257": [{"mainsnak": {"datavalue": {"value": {"amount": "+274.7"}}}}],
+                        "P6258": [{"mainsnak": {"datavalue": {"value": {"amount": "-13.8"}}}}]}}
+        verifica(coordinate_wikidata(e) == (274.7, -13.8), "coordinate da Wikidata")
         import astropy, pyvo
         from astroquery.mast import Observations   # noqa: F401
         from astropy.wcs import WCS                 # noqa: F401
@@ -1606,11 +2010,25 @@ def autotest():
 def diagnostica():
     """Interroga davvero ogni archivio (serve Internet) e scrive cosa trova."""
     print(f"DIAGNOSTICA {NOME_PROGRAMMA} - {datetime.now():%Y-%m-%d %H:%M}")
+    print("Risoluzione dei nomi: ogni fonte provata da sola")
+    prove = [("NGC 346", cerca_catalogo_incluso), ("Pillars of Creation", cerca_soprannome),
+             ("NGC 346", cerca_sesame), ("Pillars of Creation", cerca_sesame), ("NGC 346", cerca_ned),
+             ("Pilastri della Creazione", cerca_wikipedia), ("Eagle Nebula", cerca_wikipedia),
+             ("https://en.wikipedia.org/wiki/Pillars_of_Creation", cerca_wikipedia),
+             ("NGC 346", cerca_simbad)]
+    for nome, f in prove:
+        t0 = time.time()
+        try:
+            r = f(nome)
+            print(f"[ok] {f.__name__}('{nome}') -> {r[0]:.4f} {r[1]:+.4f}  {r[2]}  ({time.time() - t0:.1f} s)"
+                  if r else f"[--] {f.__name__}('{nome}'): non trovato")
+        except Exception as e:
+            print(f"[ERRORE] {f.__name__}('{nome}'): {type(e).__name__}: {str(e)[:200]} ({time.time() - t0:.1f} s)")
     try:
-        ra, dec = risolvi_nome("NGC 346")
-        print(f"[ok] Sesame: NGC 346 -> {ra:.5f} {dec:.5f}")
+        ra, dec, fonte = risolvi_nome("NGC 346")
+        print(f"[ok] risolvi_nome('NGC 346') -> {ra:.5f} {dec:.5f} ({fonte})")
     except Exception as e:
-        print(f"[ERRORE] Sesame: {e}")
+        print(f"[ERRORE] risolvi_nome: {e}")
         ra, dec = 14.77083, -72.17583
     for chiave, etichetta, _ in ARCHIVI:
         t0 = time.time()

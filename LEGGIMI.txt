@@ -1,24 +1,27 @@
-RICERCA ARCHIVI FITS - cerca e scarica immagini dei telescopi
-=============================================================
+RICERCA ARCHIVI FITS 1.1 - cerca e scarica immagini dei telescopi
+=================================================================
 
 Contenuto di questa cartella
 ----------------------------
   ricerca_archivi.py           il programma (finestra per Ubuntu e Windows 11)
   crea_eseguibile_ubuntu.sh    crea l'eseguibile per Ubuntu
   crea_eseguibile_windows.bat  crea RicercaArchiviFITS.exe per Windows 11
+  openngc_compatto.csv         catalogo NGC/IC/Messier con nomi comuni (funziona senza Internet)
+  OpenNGC_licenza_CC-BY-SA-4.0.txt  licenza del catalogo (OpenNGC di Mattia Verga)
 
 Creare l'eseguibile (una volta per sistema operativo)
 ----------------------------------------------------
 UBUNTU, nel terminale:
-    cd ~/Claude/Astropy/programma_ricerca_archivi
+    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.1
     bash crea_eseguibile_ubuntu.sh
 WINDOWS 11: installa Python da python.org ("Add python.exe to PATH"),
     poi doppio clic su crea_eseguibile_windows.bat
 
 Alla fine lo script esegue:
   - l'AUTOTEST (senza rete): deve dire "AUTOTEST SUPERATO";
-  - la DIAGNOSTICA: interroga davvero ogni archivio cercando NGC 346 e
-    scrive in diagnostica.txt cosa trova (utile se un archivio non risponde).
+  - la DIAGNOSTICA: prova una per una le fonti dei nomi (Sesame, NED,
+    Wikipedia/Wikidata, SIMBAD) e interroga davvero ogni archivio cercando
+    NGC 346; scrive in diagnostica.txt cosa funziona dalla tua rete.
 
 Archivi interrogati
 -------------------
@@ -45,6 +48,25 @@ Come si usa
    Dopo il download diventa "sì ✓" se confermato dal WCS del file.
 4) Spunta i file (clic sulla riga o barra spaziatrice) e "Scarica selezionati".
    Clic sul titolo di una colonna = ordina.
+
+Come vengono trovate le coordinate dal nome
+  Nel campo "Oggetto" puoi scrivere:
+    - un nome di catalogo: M 16, Messier 16, NGC 6611, IC 4703, NGC 346 ...
+    - un nome comune, in inglese o in italiano: Eagle Nebula, Nebulosa Aquila,
+      Pillars of Creation, Pilastri della Creazione, Galassia di Andromeda ...
+    - il link della voce di Wikipedia, per esempio
+      https://en.wikipedia.org/wiki/Pillars_of_Creation
+  Il programma prova queste fonti in ordine e si ferma alla prima che risponde:
+    1. soprannomi famosi e nomi italiani (tabella nel programma, senza Internet)
+    2. catalogo OpenNGC incluso: NGC, IC, Messier e nomi comuni (senza Internet)
+    3. Sesame (CDS di Strasburgo, poi copia di Harvard)
+    4. NED (NASA/IPAC)
+    5. Wikidata / Wikipedia, in italiano e in inglese
+    6. SIMBAD
+  Con un link di Wikipedia usa le coordinate della voce; se la voce non le
+  ha, quelle dell'oggetto di cui fa parte (es. Pilastri -> Nebulosa Aquila).
+  Il registro dice quale fonte ha trovato l'oggetto e con quali coordinate.
+  La cartella dei file prende il nome scritto (dal link: il titolo della voce).
 
 Livello delle immagini
   Di base vengono cercate solo immagini di LIVELLO 3 (combinate e già

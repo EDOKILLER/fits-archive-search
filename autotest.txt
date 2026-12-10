@@ -14,6 +14,19 @@ AUTOTEST Ricerca archivi FITS
 [ok] script .sh
 [ok] script .bat
 [ok] tabella CSV
+[ok] catalogo incluso: M16 -> M 16 / NGC 6611 (Eagle Nebula) — catalogo OpenNGC incluso nel programma
+[ok] catalogo incluso: NGC 346
+[ok] catalogo incluso: nome comune 'Eagle Nebula'
+[ok] soprannome 'Pillars of Creation' -> (274.71958, -13.83944, 'Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma')
+[ok] soprannome 'pilastri della creazione' -> (274.71958, -13.83944, 'Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma')
+[ok] soprannome 'Nebulosa di Orione' -> (83.81866666666666, -5.389666666666667, '«Nebulosa di Orione» = M 42 / NGC 1976 (Great Orion Nebula) — catalogo OpenNGC incluso nel programma')
+[ok] soprannome 'Cosmic Cliffs' -> (159.3175416666667, -58.61955555555556, '«Cosmic Cliffs» = NGC 3324 — catalogo OpenNGC incluso nel programma')
+[ok] risolvi_nome('Pillars of Creation') senza rete
+[ok] link di Wikipedia
+[ok] risposta di Sesame
+[ok] risposta di NED
+[ok] coordinate dal testo di Wikipedia
+[ok] coordinate da Wikidata
 [ok] moduli: astropy 8.0.2, pyvo 1.9.1, astroquery 0.4.11
 [ok] finestra Tk
 AUTOTEST SUPERATO

@@ -12,6 +12,11 @@ REM ===========================================================================
 chcp 65001 >nul
 cd /d "%~dp0"
 
+if not exist openngc_compatto.csv (
+    echo ERRORE: openngc_compatto.csv non e' in questa cartella: %cd%
+    pause
+    exit /b 1
+)
 if not exist ricerca_archivi.py (
     echo ERRORE: ricerca_archivi.py non e' in questa cartella: %cd%
     pause
@@ -37,6 +42,7 @@ python -m pip install numpy astropy astroquery pyvo requests keyring pyinstaller
 echo === 2/3  Creazione dell'eseguibile (qualche minuto) ===
 pyinstaller --noconfirm --clean --onefile --windowed ^
     --name RicercaArchiviFITS ^
+    --add-data "openngc_compatto.csv;." ^
     --collect-all astropy ^
     --collect-all astroquery ^
     --collect-all pyvo ^
