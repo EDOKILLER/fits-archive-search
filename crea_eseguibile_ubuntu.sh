@@ -10,10 +10,9 @@
 set -e
 cd "$(dirname "$(readlink -f "$0")")"
 
-if [ ! -f ricerca_archivi.py ] || [ ! -f openngc_compatto.csv ]; then
-    echo "ERRORE: ricerca_archivi.py e openngc_compatto.csv devono essere in questa cartella ($(pwd))."
-    exit 1
-fi
+for f in ricerca_archivi.py openngc_compatto.csv ricerca_archivi.png; do
+    [ -f "$f" ] || { echo "ERRORE: manca $f in questa cartella ($(pwd))."; exit 1; }
+done
 
 echo "=== 1/4  Strumenti di sistema (chiede la password) ==="
 sudo apt update
@@ -30,6 +29,7 @@ echo "=== 3/4  Creazione dell'eseguibile (qualche minuto) ==="
 pyinstaller --noconfirm --clean --onefile --windowed \
     --name RicercaArchiviFITS \
     --add-data "openngc_compatto.csv:." \
+    --add-data "ricerca_archivi.png:." \
     --collect-all astropy \
     --collect-all astroquery \
     --collect-all pyvo \
@@ -69,7 +69,9 @@ echo "(dettagli in $(pwd)/diagnostica.txt)"
 
 echo "=== 4/4  Installazione nella home e icona nel menu ==="
 DEST="$HOME/.local/bin"
-mkdir -p "$DEST" "$HOME/.local/share/applications"
+mkdir -p "$DEST" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/512x512/apps"
+cp ricerca_archivi.png "$HOME/.local/share/icons/hicolor/512x512/apps/ricerca-archivi-fits.png"
+gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 cp dist/RicercaArchiviFITS "$DEST/RicercaArchiviFITS"
 chmod +x "$DEST/RicercaArchiviFITS"
 
@@ -79,7 +81,8 @@ Type=Application
 Name=Ricerca archivi FITS
 Comment=Cerca e scarica immagini FITS dagli archivi dei telescopi
 Exec=$DEST/RicercaArchiviFITS
-Icon=system-search
+Icon=$HOME/.local/share/icons/hicolor/512x512/apps/ricerca-archivi-fits.png
+StartupWMClass=RicercaArchiviFITS
 Terminal=false
 Categories=Science;Astronomy;Education;
 EOF

@@ -17,6 +17,11 @@ if not exist openngc_compatto.csv (
     pause
     exit /b 1
 )
+if not exist ricerca_archivi.ico (
+    echo ERRORE: ricerca_archivi.ico e ricerca_archivi.png devono essere in questa cartella: %cd%
+    pause
+    exit /b 1
+)
 if not exist ricerca_archivi.py (
     echo ERRORE: ricerca_archivi.py non e' in questa cartella: %cd%
     pause
@@ -43,6 +48,8 @@ echo === 2/3  Creazione dell'eseguibile (qualche minuto) ===
 pyinstaller --noconfirm --clean --onefile --windowed ^
     --name RicercaArchiviFITS ^
     --add-data "openngc_compatto.csv;." ^
+    --add-data "ricerca_archivi.png;." ^
+    --icon ricerca_archivi.ico ^
     --collect-all astropy ^
     --collect-all astroquery ^
     --collect-all pyvo ^
@@ -85,7 +92,7 @@ echo (dettagli in %cd%\diagnostica.txt)
 echo === 3/3  Collegamento sul Desktop ===
 copy /y dist\RicercaArchiviFITS.exe "%cd%\RicercaArchiviFITS.exe" >nul
 powershell -NoProfile -Command ^
-  "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut(\"$d\Ricerca archivi FITS.lnk\"); $s.TargetPath='%cd%\RicercaArchiviFITS.exe'; $s.WorkingDirectory='%cd%'; $s.Save()"
+  "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut(\"$d\Ricerca archivi FITS.lnk\"); $s.TargetPath='%cd%\RicercaArchiviFITS.exe'; $s.WorkingDirectory='%cd%'; $s.IconLocation='%cd%\ricerca_archivi.ico'; $s.Save()"
 
 rmdir /s /q .venv-build build 2>nul
 del /q RicercaArchiviFITS.spec 2>nul

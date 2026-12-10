@@ -18,6 +18,7 @@ AUTOTEST Ricerca archivi FITS
 [ok] catalogo incluso: M16 -> M 16 / NGC 6611 (Eagle Nebula) — catalogo OpenNGC incluso nel programma
 [ok] catalogo incluso: NGC 346
 [ok] catalogo incluso: nome comune 'Eagle Nebula'
+[ok] icona del programma inclusa
 [ok] soprannome 'Pillars of Creation' -> (274.71958, -13.83944, 'Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma')
 [ok] soprannome 'pilastri della creazione' -> (274.71958, -13.83944, 'Pilastri della Creazione, nella Nebulosa Aquila (M 16) — tabella dei soprannomi del programma')
 [ok] soprannome 'Nebulosa di Orione' -> (83.81866666666666, -5.389666666666667, '«Nebulosa di Orione» = M 42 / NGC 1976 (Great Orion Nebula) — catalogo OpenNGC incluso nel programma')

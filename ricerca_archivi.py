@@ -60,7 +60,7 @@ import numpy as np
 # CONFIGURAZIONE
 # =============================================================================
 NOME_PROGRAMMA = "Ricerca archivi FITS"
-VERSIONE = "1.8"
+VERSIONE = "1.9"
 # lista condivisa con Atlante Celeste: oggetti da cercare con calma
 FILE_LISTA_DA_CERCARE = Path.home() / ".lista_da_cercare_fits.json"
 FILE_CONFIG = Path.home() / ".ricerca_archivi_fits.json"
@@ -684,6 +684,7 @@ def completa_verifica(risultati, ra, dec):
 INTESTAZIONI_HTTP = {"User-Agent": f"RicercaArchiviFITS/{VERSIONE} (programma di astronomia amatoriale)"}
 TIMEOUT_NOMI = 12                    # secondi per ogni servizio di risoluzione dei nomi
 FILE_OPENNGC = "openngc_compatto.csv"
+FILE_ICONA = "ricerca_archivi.png"       # icona della finestra (dalla 1.9)
 URL_SESAME = ["https://cds.unistra.fr/cgi-bin/nph-sesame/-oI/SNV?",
               "http://vizier.cfa.harvard.edu/viz-bin/nph-sesame/-oI/SNV?"]
 URL_NED_LOOKUP = "https://ned.ipac.caltech.edu/srs/ObjectLookup"
@@ -1866,7 +1867,12 @@ class App(tk.Tk):
                        "TkIconFont", "TkTooltipFont")
 
     def __init__(self):
-        super().__init__()
+        super().__init__(className="RicercaArchiviFITS")    # nome della finestra per il dock di Ubuntu
+        try:
+            self._icona = tk.PhotoImage(file=str(percorso_dati(FILE_ICONA)))
+            self.iconphoto(True, self._icona)                 # vale anche per la finestra dei mosaici
+        except (tk.TclError, OSError):
+            pass
         self.title(NOME_PROGRAMMA)
         self.geometry("1366x800")
         self.minsize(900, 560)
@@ -2763,6 +2769,8 @@ def autotest():
         verifica(r2 is not None and abs(r2[0] - 14.77) < 0.05, "catalogo incluso: NGC 346")
         r3 = cerca_catalogo_incluso("Eagle Nebula")
         verifica(r3 is not None and abs(r3[0] - 274.7) < 0.1, "catalogo incluso: nome comune 'Eagle Nebula'")
+        icona = percorso_dati(FILE_ICONA)
+        verifica(icona.exists() and icona.read_bytes()[:4] == b"\x89PNG", "icona del programma inclusa")
         for n in ("Pillars of Creation", "pilastri della creazione", "Nebulosa di Orione", "Cosmic Cliffs"):
             verifica(cerca_soprannome(n) is not None, f"soprannome '{n}' -> {cerca_soprannome(n)}")
         ra_p, dec_p, _ = risolvi_nome("Pillars of Creation")

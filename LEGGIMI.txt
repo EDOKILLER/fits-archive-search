@@ -1,4 +1,4 @@
-RICERCA ARCHIVI FITS 1.8 - cerca e scarica immagini dei telescopi
+RICERCA ARCHIVI FITS 1.9 - cerca e scarica immagini dei telescopi
 =================================================================
 © 2026 Edoardo Battistel
 
@@ -13,7 +13,7 @@ Contenuto di questa cartella
 Creare l'eseguibile (una volta per sistema operativo)
 ----------------------------------------------------
 UBUNTU, nel terminale:
-    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.8
+    cd ~/Claude/Astropy/programma_ricerca_archivi/versione_1.9
     bash crea_eseguibile_ubuntu.sh
 WINDOWS 11: installa Python da python.org ("Add python.exe to PATH"),
     poi doppio clic su crea_eseguibile_windows.bat
@@ -53,6 +53,13 @@ Come si usa
    Dopo il download diventa "sì ✓" se confermato dal WCS del file.
 4) Spunta i file (clic sulla riga o barra spaziatrice) e "Scarica selezionati".
    Clic sul titolo di una colonna = ordina.
+
+Novità della 1.9
+  Icona propria: una lente d'ingrandimento che inquadra una nebulosa, davanti a
+  una pila di fotogrammi «FITS», su fondo verde petrolio stellato
+  (ricerca_archivi.png 512 px per Ubuntu, ricerca_archivi.ico per Windows).
+  Compare nel menu delle applicazioni, sulla Scrivania, nella barra di Ubuntu
+  e nella finestra. crea_icona.py la ridisegna se serve.
 
 Novità della 1.8
   Frontier Fields, CANDELS e LEGUS: MAST indica come indirizzo l'Hubble
